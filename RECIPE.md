@@ -102,7 +102,8 @@ This file is the brief: enough to build Recall from an empty folder. The files n
   - every space with more than one tab, and no space rows at all when there is only one space.
 
   With nothing typed, agents and panes come first, then tabs, then spaces. Within each, the focused rows come first, most recently focused first, then the never-focused ones by status: blocked, done, working, idle, none, ties in Herdr's order. Typing narrows that same list, so it only shrinks, and the count reads `n/total` with the untyped total.
-- **The Filter.** All's Filter is a set of conditions on three dimensions, Status, Kind and Space, that limit what All lists before the query. It lasts while the dialog is open.
+- **The Filter.** All's Filter is a set of conditions on three dimensions, Status, Kind and Space, that limit what All lists before the query.
+  - **It is remembered between opens.** The conditions are kept each time they change, and the next open applies them from its first frame, whichever category it opens on; only the conditions are kept, never the menu, picking or the query, so every open starts with the query empty and the menu closed. On open a kept space that no longer exists is dropped, here is kept as here, and a value that is not a known status, kind or space is dropped; the rest apply in the order they were kept. There is no setting for a default Filter and none to turn remembering off: clearing the Filter is how to forget it.
   - A Status condition keeps a row by its own status (a tab or a space by its own, not its panes'); a row with no status passes none. A Kind condition keeps a row by its kind: agent, pane, tab or space. A Space condition keeps the rows that live in that space, its own row included; a linked worktree is a space of its own, so its main checkout's condition does not keep it.
   - Here is kept as here, not as a space: it is the space you are in each time the list is built, so the same condition follows you from space to space.
   - Conditions in one dimension keep a row that meets any of them; conditions in different dimensions must all be met.
@@ -165,7 +166,7 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
   - `ui.js`: the drawing, tested by the command below against a stand-in for Herdr's runtime (`tests/herdr-runtime.mjs`);
   - `lib/`: pure functions, tested with `node --test 'tests/*.test.mjs'`:
     - `listview.js` for what a category shows: its rows with their highlights, the total, the opening selection and which row is previous, All's under its Filter with the previous place pinned when the Filter leaves it out;
-    - `filter.js` for the Filter: which rows its conditions keep, what each key and click does to it (a reducer from a state, `{ conditions, mode }`, with the name typed and the framed space while picking, and an event to the next state), its pills, its menu, the spaces the picker lists, and moving a frame a line up or down among wrapped chips;
+    - `filter.js` for the Filter: which rows its conditions keep, what each key and click does to it (a reducer from a state, `{ conditions, mode }`, with the name typed and the framed space while picking, and an event to the next state), its pills, its menu, the spaces the picker lists, the conditions kept from last time read against the spaces that exist, and moving a frame a line up or down among wrapped chips;
     - `chipflow.js` for where wrapped chips fall in the panel under the header: each one's line and horizontal middle, from the widths textwidth.js works out;
     - `items.js` for the rows of each category, All's included;
     - `clues.js` and `clue-extract.js` for Clues;
@@ -194,6 +195,7 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
   - `recall.history`: recency;
   - `recall.open`: the open dialog's heartbeat, every 1.5 s;
   - `recall.last`: the last category;
+  - `recall.filter`: All's Filter, its conditions as `[{ dim, value }]` in the order they were added (here as `@here`), or null when there are none; written when they change;
   - `recall.widths`: the widths of the columns the person dragged;
   - `recall.look`: the font and size `recall.json` asked for last time;
   - it reads `space.colors`, as Herdr's own mods keep it, so badges match the sidebar.
@@ -250,7 +252,8 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
 - Typing puts rows where the term appears unbroken above rows that match by scattered letters, each group in its untyped order, and the selection skips the row you are on unless it is the only match.
 - On All, `^pay` finds the rows located in a space named `payments-api`, `'api'` doesn't find a pane titled `rapid`, and `!zsh` drops the shell panes and the tabs holding one.
 - On All, `⌃F` `n` leaves only the rows that need you, a `needs you` pill shows in the search field, the count reads their number, and typing searches only them; the columns don't move. `⌃F` `⇧N` `f` leaves needs you and finished under one `Status 2` pill, whose tooltip names both. `⌃F` then `j`, `h` or Escape closes the menu and changes nothing, and types nothing.
-- With a Filter applied and nothing typed, Backspace removes the last pill whole, in the default input and in vim-style navigation alike; with a query typed it deletes a letter. `⌃U` clears the query, then the Filter. Escape clears the query, then closes, and the Filter is still there until the dialog closes.
+- With a Filter applied and nothing typed, Backspace removes the last pill whole, in the default input and in vim-style navigation alike; with a query typed it deletes a letter. `⌃U` clears the query, then the Filter. Escape clears the query, then closes, and the Filter stays.
+- On All, `⌃F` `n` `⌃F` `h`, type `cart`, close and reopen: the dialog opens with the `needs you` and `in here (<its name>)` pills from its first frame, in that order, the query empty and the menu closed. Reopening from another space, here is that space. Apply a space by name, close that space, and reopen: its condition is gone and the rest still apply. `⌃U` with nothing typed, close and reopen: no Filter.
 - Clicking a menu option applies it and closes the menu; clicking a pill opens the menu; clicking a pill's × removes it, without opening the menu. Each lights up under the pointer at once.
 - On Spaces, Tabs, Panes, Agents and Clues, `⌃F` does nothing and no pills show.
 - On All, `⌃F` `h` leaves the rows of the space you are in, under an `in here (<its name>)` pill; going to another space and reopening, the same pill leaves that space's rows. A linked worktree's rows are not its main checkout's.

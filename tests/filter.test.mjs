@@ -4,7 +4,7 @@
 // ("none", or "menu" while the menu is open).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyFilter, filterStep, HERE, menu, picker, pills } from "../mods/recall/lib/filter.js";
+import { emptyFilter, filterStep, HERE, keptConditions, menu, picker, pills } from "../mods/recall/lib/filter.js";
 
 /** The bound action a key stands for, as the navigator reads recall.json's defaults. */
 const ACTION = { "ctrl-f": "filter", "ctrl-u": "clear", backspace: "backspace", escape: "dismiss", tab: "next_category", enter: "select" };
@@ -301,4 +301,41 @@ test("the menu's Space line offers h for here, shows every applied space as pres
 
 test("a click on an applied space in the menu removes it and closes the menu", () => {
   assert.deepEqual(click({ conditions: [inSpace("sp-docs"), blocked], mode: "menu" }, "option", inSpace("sp-docs")).filter, applied(blocked));
+});
+
+// Remembering: the conditions kept in shared state, read back against the spaces that exist.
+
+test("kept conditions read back in the order they were kept, here kept as here", () => {
+  const kept = [inSpace(HERE), blocked, agentKind, inSpace("sp-docs"), done];
+  assert.deepEqual(keptConditions(kept, ["sp-docs", "sp-shop"]), kept);
+});
+
+test("a kept space that no longer exists is dropped; here stays, whatever spaces exist", () => {
+  const kept = [inSpace("sp-gone"), blocked, inSpace(HERE), inSpace("sp-docs")];
+  assert.deepEqual(keptConditions(kept, ["sp-docs"]), [blocked, inSpace(HERE), inSpace("sp-docs")]);
+});
+
+test("a kept value that is not a known status, kind or space is dropped, and the rest still apply", () => {
+  const kept = [
+    { dim: "status", value: "asleep" }, blocked, { dim: "kind", value: "window" }, { dim: "colour", value: "red" },
+    { dim: "status", value: "agent" }, { dim: "kind", value: "blocked" }, { dim: "space", value: 7 },
+    null, "blocked", 3, { dim: "kind" }, agentKind,
+  ];
+  assert.deepEqual(keptConditions(kept, ["sp-docs"]), [blocked, agentKind]);
+});
+
+test("while the spaces are not known yet, no kept space is dropped for it; a value that is no space id still is", () => {
+  const kept = [inSpace("sp-docs"), blocked, inSpace(HERE), inSpace(""), inSpace(7)];
+  assert.deepEqual(keptConditions(kept, null), [inSpace("sp-docs"), blocked, inSpace(HERE)]);
+});
+
+test("a condition kept twice reads once, where it first stood", () => {
+  const kept = [blocked, inSpace(HERE), agentKind, blocked, inSpace("sp-docs"), inSpace(HERE), inSpace("sp-docs")];
+  assert.deepEqual(keptConditions(kept, ["sp-docs"]), [blocked, inSpace(HERE), agentKind, inSpace("sp-docs")]);
+});
+
+test("a kept value that is not a list reads as no Filter", () => {
+  for (const kept of [undefined, null, "blocked", 3, blocked, { conditions: [blocked] }]) {
+    assert.deepEqual(keptConditions(kept, ["sp-docs"]), [], JSON.stringify(kept));
+  }
 });
