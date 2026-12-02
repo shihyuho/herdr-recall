@@ -26,6 +26,7 @@ A recent + fuzzy switcher for the [Herdr](https://herdr.dev/) app, in the spirit
 - **Back in two keys.** `⌘E` lists every space, tab, pane and agent, most recent first, and opens on the one you were in just before this one, so `⏎` takes you back.
 - **Agents that need you stand out.** Each row shows where it lives, its folder, its branch, and whether an agent there needs you or has finished. Rows you have never been to follow the ones you have, those that need you first.
 - **Fuzzy search, fzf syntax.** Type to narrow any list by anything a row shows: its name, where it lives, folder, branch, "needs you" or "finished", a remote space's machine. `'exact`, `'whole-word'`, `^start`, `end$`, `!exclude` and `this | that` work as in fzf (see **Search syntax** below). Rows where every term appears unbroken come first, and both groups keep the list's own order, so rows don't trade places as you type.
+- **Filter before you type.** On All, `⌃F` `n` keeps only what needs you, `⌃F` `a` only agents, `⌃F` `h` only the space you are in, and `⌃F` `/` picks spaces by name; typing then searches inside what is left. The Filter stays until you clear it, and `⌘E` `⏎` still takes you back (see **The Filter** below).
 - **Find a pane by what it's doing.** In Clues, `port 5173` finds the pane that started your dev server. It also finds a pane by the command it runs, the host it is ssh'd into, the file it has open or the text it printed. To do that, Recall runs `git`, `ps` and `lsof` and reads pane buffers on your machine; nothing leaves it.
 
 ## Install
@@ -71,9 +72,48 @@ Six lists sit on the left, in this order: All, Spaces, Tabs, Panes, Agents and C
 
 **The selection** starts on the first row that isn't where you are now, typed or not, so `⏎` takes you somewhere else; when the row you are on is the only match, it is selected.
 
-**All** has every space, tab, pane and agent in one place, so you can find something without knowing what kind it is. Each name is led by its path (`payments-api › refunds › nvim ledger.go`), and each destination appears once: an agent stands for its pane, a tab gets its own row only when it has several panes, and a space only when it has several tabs. Agents and panes come first, then tabs, then spaces, each in the order above. When nothing in All matches and Clues is one of your categories, it offers one row, `Search Clues for "<query>"`; opening it switches to Clues with the same query. Without Clues, and in the other lists, it just says "Nothing matches".
+**All** has every space, tab, pane and agent in one place, so you can find something without knowing what kind it is. Each name is led by its path (`payments-api › refunds › nvim ledger.go`), and each destination appears once: an agent stands for its pane, a tab gets its own row only when it has several panes, and a space only when it has several tabs. Agents and panes come first, then tabs, then spaces, each in the order above. When nothing in All matches, no Filter is applied and Clues is one of your categories, it offers one row, `Search Clues for "<query>"`; opening it switches to Clues with the same query. Without Clues, and in the other lists, it just says "Nothing matches".
 
 **Clues** puts the most recently focused pane first, and typing there doesn't use the tiers; see **Searching Clues** below.
+
+**Tags.** With nothing typed, the row `⏎` takes you back to reads `previous` after its name, and every row for where you are now reads `current`, typed or not (on All, the pane or agent, its tab and its space). Clues' rows carry neither.
+
+</details>
+
+<details>
+<summary><strong>The Filter</strong></summary>
+
+All lists everything, and with a dozen spaces that is a long list. The Filter narrows it by Status, Kind and Space before you type, so "only what needs you", "only agents" or "only these three spaces" is two keys, set once, instead of the same words typed on every open. The query then searches only the rows the Filter leaves, in the same order and tiers as without one.
+
+**Setting one.** `⌃F` on All opens a menu that shows every option with its letter. A letter applies its option and returns you to typing; `⇧` with the letter applies it and keeps the menu open for the next. A letter for an option already applied removes it. Esc, or any key that is not an option, closes the menu and changes nothing.
+
+| In the menu | Does |
+| --- | --- |
+| `n` `f` `w` `i` | Status: needs you, finished, working, idle |
+| `a` `p` `t` `s` | Kind: agent, pane, tab, space |
+| `h` | Space: here, the space you are in whenever the list is built, so it follows you |
+| `/` | Space: pick spaces by name |
+| `x` | Clear every condition (offered when something is applied) |
+
+Spaces have no letters of their own; there are too many. After `/`, type part of a space's name: `⏎` applies the framed space and frames the next, so `⏎` again picks its neighbor; `←` `→` `↑` `↓` move the frame; `⏎` on an applied space removes it. Esc returns you to your query as you left it.
+
+Conditions in one dimension keep a row that meets any of them, and conditions in different dimensions must all be met: `n` `f` and two spaces keep what needs you or has finished, in either space. A row passes Status by its own status, so a tab or space row counts by its own and not its panes'.
+
+**Reading it.** The search field shows one pill per dimension: the value when there is one (`needs you`, `agent`, `in payments-api`), else the dimension and how many (`Status 2`, `Space 6`). A pill's tooltip lists its values, and clicking it opens the menu, which shows every applied option pressed. The count reads matches over the rows the Filter leaves, the empty field reads "Type to search these", and an empty list says "Nothing under these conditions".
+
+**Clearing it.** With nothing typed, `⌫` removes the last pill whole, and `⌃U` clears the whole Filter (with a query typed, `⌃U` clears the query first). A pill's `×` removes its dimension, and `x` in the menu clears everything. To drop a single condition, press `←` with nothing typed: the pills expand into one chip per condition, a line each for Status, Kind and Space.
+
+| Expanded | Does |
+| --- | --- |
+| `←` `→` `↑` `↓` | Move between the chips |
+| `⌫` | Remove the framed condition |
+| `⇧⌫` | Remove the framed chip's whole line |
+| `⌃F`, `/` | Add more, from the menu or by name |
+| `Esc`, `⏎`, typing, `→` past the last | Return to the search field |
+
+**It stays.** The Filter is kept when you close Recall and applied when you open it again, while the query starts empty each time. A condition for a space that no longer exists is dropped. There is no setting for it: clearing the Filter is how to forget it. The Filter is All's; `⌃F` does nothing on the other lists.
+
+**`⌘E` `⏎` still goes back.** When the Filter leaves out the place you were in just before, that row is listed first anyway, tagged `previous`, dimmer and above a rule, and outside the count, so a Filter set days ago never sends a blind `⌘E` `⏎` somewhere else. Typing removes it; clearing the query brings it back.
 
 </details>
 
@@ -86,13 +126,22 @@ Six lists sit on the left, in this order: All, Spaces, Tabs, Panes, Agents and C
 | `↑` `↓`, `⌃P` `⌃N` | Move |
 | `⇥` `⇧⇥` | Next / previous category |
 | `⌃S` | Agents: sort by recent, priority or grouped |
-| `Esc` | Clear the search, then close |
+| `⌃F` | All: open the Filter menu |
+| `⌃U` | Clear the search; with nothing typed, on All, clear the Filter |
+| `⌫` | With nothing typed, on All: remove the last Filter pill |
+| `←` | With nothing typed, on All: expand the Filter's pills to remove single conditions |
+| `Esc` | Clear the search, then close; the Filter stays |
 | `⌃C` | Close |
+
+The Filter's menu, space picker and expanded view have keys of their own; see **The Filter** above. In vim-style input (see **Settings**), `⌃F`, `⌃U` and `⌫` work in navigation too, and `←` there expands the pills whenever a Filter is applied, typed or not.
 
 | Mouse | Does |
 | --- | --- |
 | Click a row | Go to it |
 | Click a category on the left | Switch to it |
+| Click a Filter pill, or its `×` | Open the Filter menu, or remove that dimension |
+| Click an option in the Filter menu, or a space in the picker | Apply it, or remove it when applied |
+| Click a chip in the expanded view | Remove that condition |
 | Click `Esc` (header, or footer while it reads `close`) | Close |
 | Drag the line left of a column head | Set that column's width; double-click the line to let it fit its content again |
 
@@ -180,7 +229,7 @@ Every key in `~/.config/herdr-app/recall.json` is optional:
 ```
 
 - `categories`: which categories show, in this order. The switcher opens on the one used last, else the first. An empty list shows only All; unknown names are dropped and the first of a duplicate is kept. `workspaces`, `workspace` and `ws` mean `spaces`, and `others`, herdr-recent-navigator's name, means `clues`. `tabs`, the earlier name, is still read when `categories` is absent.
-- `keybindings`: `next_category`, `previous_category`, `move_up`, `move_down`, `select`, `dismiss`, `force_quit`, `backspace`. Binding a movement key to a letter, as above, turns on vim-style input: `j` `k` move, `h` `l` switch categories, `/` starts searching.
+- `keybindings`: `next_category`, `previous_category`, `move_up`, `move_down`, `select`, `dismiss`, `force_quit`, `backspace`, `filter` (open the Filter menu, `ctrl-f` by default) and `clear` (clear the search, then the Filter, `ctrl-u` by default), each a list of keys. The Filter menu's letters are fixed. Binding a movement key to a letter, as above, turns on vim-style input: `j` `k` move, `h` `l` switch categories, `/` starts searching.
 - Keys use Herdr's spelling (`ctrl-p`, `shift-tab`) or herdr-recent-navigator's (`C-p`, `S-Tab`), so a config from there works as it is.
 - `font_size`: the size of a row's name, in px at Herdr's zoom 1. Rows, icons, columns and spacing scale with it. Left out, the switcher follows Herdr's interface text size, 13 today. A size below 6.5 or above 39 is held there, and anything that isn't a positive number is ignored.
 - `font`: a font family on this machine. Left out, or naming a font the machine doesn't have, the switcher uses Herdr's interface font.
