@@ -8,13 +8,17 @@
 // (nav.widths, from lib/columns.js). Dragging the edge left of a head sets
 // that column's width (a double-click on it lets it fit again). A
 // one-line footer under them names the keys. On All, the Filter shows as
-// pills in the search field, and its menu over the top of the list.
+// pills in the search field, and its menu, or its space picker, over the
+// top of the list.
 //
 // navigator(nav, ctx) draws the dialog from the navigator's state and
 // changes nothing but through nav's own methods:
 //   reads  nav.{category, categories, rows, at, scroll, input, mode, query,
 //               agentSort, widths, resizing, keys, configError, scale,
-//               filter (All's Filter, see lib/filter.js)}
+//               filter (All's Filter, see lib/filter.js),
+//               spaces, here (the spaces by name in Herdr's order, and the
+//               id of the one you are in), pickChips (where the picker's
+//               spaces sit, see lib/chipflow.js)}
 //   calls  nav.{switchTo, focusForMode, open, filterEvent,
 //               startResize, resizeTo, endResize, listMeasured}
 //   ctx  = { view, loading }  (view: what lib/listview.js's listView returned)
@@ -32,7 +36,8 @@ import {
   CELL_TEXT, HEAD_TEXT, LAYOUT, NAME_GAP, NESTED_INDENT, STATUS_TEXT, headLabel, location, shownColumns,
 } from "./lib/columns.js";
 import { STATUS_WORD } from "./lib/items.js";
-import { CLEAR_KEY, menu, pills } from "./lib/filter.js";
+import { CLEAR_KEY, HERE, menu, picker, pills } from "./lib/filter.js";
+import { CHIP, PANEL } from "./lib/chipflow.js";
 import { fade } from "./lib/look.js";
 
 // Each category's rail label, header title and rail icon (icons/<icon>.svg).
@@ -120,17 +125,32 @@ export function keyLabel(keystroke) {
  * Filter, where the field would otherwise take it and delete nothing.
  */
 export const PILLS_CONTEXT = "RecallPills";
+/**
+ * The key contexts the search field sits in while it asks for a space's
+ * name: bindings under `RecallPicking > Input` hand ← → to the picker, where
+ * the field would move its cursor; under `RecallPickingEmpty > Input`, used
+ * while the name is empty, ⌫ too, which then ends picking.
+ */
+export const PICK_CONTEXT = "RecallPicking";
+export const PICK_EMPTY_CONTEXT = "RecallPickingEmpty";
 
 /** Every text the empty search field can say. */
-export const SEARCH_PLACEHOLDERS = ["Type to search", "Type to search these"];
+export const SEARCH_PLACEHOLDERS = ["Type to search", "Type to search these", "Space name"];
+
+/** The picker shows only on All, while the Filter is picking spaces. */
+const picking = (nav) => nav.category === "all" && nav.filter.mode === "picking";
+
+/** Where the Filter's Space conditions point: the spaces by name in Herdr's order, and the one you are in. */
+const whereOf = (nav) => ({ spaces: nav.spaces ?? [], here: nav.here ?? null });
 
 /**
  * What the empty search field says: that the search is within the Filter
- * while one is applied. Herdr sets an input's placeholder only when the
- * input is made, so the navigator keeps one input per text and draws the
- * one this names.
+ * while one is applied, and that it wants a space's name while picking.
+ * Herdr sets an input's placeholder only when the input is made, so the
+ * navigator keeps one input per text and draws the one this names.
  */
 export function searchPlaceholder(nav) {
+  if (picking(nav)) return SEARCH_PLACEHOLDERS[2];
   return SEARCH_PLACEHOLDERS[pills(nav.filter, nav.category).length ? 1 : 0];
 }
 
@@ -188,17 +208,29 @@ function pill(t, u, nav, { dim, text, tip }) {
       .child("×"));
 }
 
+/** The key context the search field sits in, so bindings there can take keys the field would take first; or null. */
+function fieldContext(nav, shown) {
+  if (picking(nav)) return nav.filter.pick.name ? PICK_CONTEXT : PICK_EMPTY_CONTEXT;
+  return shown.length > 0 && !nav.query ? PILLS_CONTEXT : null;
+}
+
 function header(t, u, nav, view) {
   const label = view.label;
-  const count = nav.query.trim() && view.total !== null ? `${view.count}/${view.total}` : String(view.count);
-  const shown = pills(nav.filter, nav.category);
+  // While picking, the field holds a space's name, and the count is the spaces it matches.
+  const count = picking(nav) ? picker(nav.filter, whereOf(nav).spaces).count
+    : nav.query.trim() && view.total !== null ? `${view.count}/${view.total}` : String(view.count);
+  const shown = pills(nav.filter, nav.category, whereOf(nav));
+  const context = fieldContext(nav, shown);
   const search = h_flex().flex_1().h(u(30)).px(u(10)).gap(u(8)).items_center().rounded(u(8)).border_1()
-    .border_color(nav.mode === "navigation" ? t.border : t.accent).bg(t.background)
-    // The search field takes ⌫ first; in this context a binding hands it to the Filter.
-    .when(shown.length > 0 && !nav.query, (el) => el.key_context(PILLS_CONTEXT))
+    .border_color(nav.mode === "navigation" && !picking(nav) ? t.border : t.accent).bg(t.background)
+    // The search field takes ⌫ (and ← → while picking) first; in this context a binding hands them to the Filter.
+    .when(Boolean(context), (el) => el.key_context(context))
     .children([
       svg("mods/recall/icons/search.svg").size(u(14)).text_color(t.dim),
       ...shown.map((p) => pill(t, u, nav, p)),
+      // The space being picked, still to come.
+      picking(nav) ? div().flex_none().h(u(20)).px(u(7)).flex().items_center().rounded(u(6)).text_size(u(11.5)).italic()
+        .bg(t.selected).text_color(t.dim).child("in…") : null,
       label ? typeChip(t, u, label) : null,
       Input.new(nav.input).flex_1().h_full().text_size(u(12.8)).text_color(nav.mode === "navigation" ? t.muted : t.foreground),
       nav.mode === "navigation" && !nav.query ? div().flex_none().text_size(u(11)).text_color(t.dim).child("/ to search") : null,
@@ -377,37 +409,97 @@ function letterCap(t, u, key, on) {
  * with the menu instead of reaching the row drawn under it.
  */
 function menuOption(t, u, nav, { id, key, label, pressed, event }) {
-  return h_flex().id(id).flex_none().h(u(22)).pl(u(4)).pr(u(8)).gap(u(6)).items_center().rounded(u(6)).border_1()
+  return h_flex().id(id).flex_none().h(u(22)).pl(u(key ? 4 : 8)).pr(u(8)).gap(u(6)).items_center().rounded(u(6)).border_1()
     .text_size(u(12)).cursor_pointer()
     .when(pressed, (el) => el.bg(t.selected).border_color(t.accent).text_color(t.foreground))
     .when(!pressed, (el) => el.border_color(t.chrome).text_color(t.muted))
     .hover((s) => s.bg(t.hover).text_color(t.foreground))
     .on_click(filterClick(nav, event, true))
-    .child(letterCap(t, u, key, pressed))
+    // A space has no letter of its own.
+    .when(Boolean(key), (el) => el.child(letterCap(t, u, key, pressed)))
     .child(div().child(label));
 }
 
+/** A line of the panel under the header: its dimension's name, then its chips, wrapping in what is left. */
+function panelLine(t, u, label, items) {
+  return h_flex().gap(u(PANEL.gap)).py(u(3)).items_start()
+    .child(h_flex().w(u(PANEL.label)).h(u(CHIP.height)).flex_none().items_center().text_size(u(10.5)).font_semibold().text_color(t.dim).child(label))
+    .child(h_flex().flex_1().min_w(0).flex_wrap().gap(u(6)).items_center().children(items));
+}
+
 /**
- * All's Filter menu, under the header and over the top of the list: a line
- * per dimension with its options, then clear-all when something is
- * applied. It takes every key while open (the navigator forwards them).
+ * The panel under the header, over the top of the list, that the menu and
+ * the picker are drawn in: from the rail's edge to the dialog's, with a
+ * line saying what the keys do under the rest.
  */
-function filterMenu(t, u, nav) {
-  const { dims, clear } = menu(nav.filter);
-  const line = (label, items) => h_flex().gap(u(6)).py(u(3)).items_center()
-    .child(div().w(u(54)).flex_none().text_size(u(10.5)).font_semibold().text_color(t.dim).child(label))
-    .children(items);
-  const lines = dims.map((d) => line(d.label, d.options.map((o) => menuOption(t, u, nav, {
-    id: `recall-option-${o.dim}-${o.value}`, key: o.key, label: o.label, pressed: o.pressed,
-    event: { on: "option", dim: o.dim, value: o.value },
-  }))));
-  if (clear) lines.push(line("", [menuOption(t, u, nav, { id: "recall-option-clear", key: CLEAR_KEY, label: "clear all", pressed: false, event: { on: "clear" } })]));
-  return v_flex().absolute().top(u(48)).left(u(LAYOUT.rail) + 1).right(0)
-    .px(u(12)).pt(u(8)).pb(u(10)).bg(t.chrome).border_b(1).border_color(t.border).shadow_lg()
-    // A press on the menu's own background goes no further, either.
+function panel(t, u, lines, hint) {
+  return v_flex().absolute().top(u(48)).left(u(LAYOUT.rail) + PANEL.border).right(0)
+    .px(u(PANEL.pad)).pt(u(8)).pb(u(10)).bg(t.chrome).border_b(1).border_color(t.border).shadow_lg()
+    // A press on the panel's own background goes no further, either.
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .children(lines)
-    .child(div().mt(u(6)).text_size(u(11)).text_color(t.dim).child("A letter applies its option · ⇧ and a letter applies it and stays · Esc changes nothing"));
+    .child(div().mt(u(6)).text_size(u(11)).text_color(t.dim).child(hint));
+}
+
+/** An option's element id: its dimension and value, here by that word. */
+const optionId = ({ dim, value }) => `recall-option-${dim}-${value === HERE ? "here" : value}`;
+
+/**
+ * All's Filter menu: a line per dimension with its options (Space also
+ * offers picking by name), then clear-all when something is applied. It
+ * takes every key while open (the navigator forwards them).
+ */
+function filterMenu(t, u, nav) {
+  const { dims, clear } = menu(nav.filter, whereOf(nav));
+  const lines = dims.map((d) => panelLine(t, u, d.label, [
+    ...d.options.map((o) => menuOption(t, u, nav, {
+      id: optionId(o), key: o.key, label: o.label, pressed: o.pressed, event: { on: "option", dim: o.dim, value: o.value },
+    })),
+    d.pick ? menuOption(t, u, nav, { id: `recall-option-${d.id}-pick`, key: d.pick.key, label: d.pick.label, pressed: false, event: { on: "pick" } }) : null,
+  ].filter(Boolean)));
+  if (clear) lines.push(panelLine(t, u, "", [menuOption(t, u, nav, { id: "recall-option-clear", key: CLEAR_KEY, label: "clear all", pressed: false, event: { on: "clear" } })]));
+  return panel(t, u, lines, "A letter applies its option · ⇧ and a letter applies it and stays · / picks spaces by name · Esc changes nothing");
+}
+
+// ── the space picker ────────────────────────────────────────────────────────
+
+/**
+ * One space in the picker, with its own id since it lights up under the
+ * pointer: pressed when applied, framed in the accent when ⏎ would take
+ * it, the letters the name matched lit. A click does to it what ⏎ does
+ * and ends picking, and stays with the picker.
+ */
+function pickChip(t, u, nav, s) {
+  return h_flex().id(`recall-pick-${s.id}`).flex_none().h(u(CHIP.height)).px(u(CHIP.pad)).items_center().rounded(u(6)).border_1()
+    .text_size(u(CHIP.text)).cursor_pointer()
+    .when(s.pressed, (el) => el.bg(t.selected).text_color(t.foreground))
+    .when(!s.pressed, (el) => el.text_color(t.muted))
+    .border_color(s.framed ? t.accent : s.pressed ? t.selected : t.chrome)
+    .hover((x) => x.bg(t.hover).text_color(t.foreground))
+    .on_click(filterClick(nav, { on: "option", dim: "space", value: s.id }, true))
+    .child(highlighted(s.name, s.hits, s.pressed ? t.foreground : t.muted, t.accent));
+}
+
+/**
+ * The spaces the name matches, drawn in the lines the navigator worked out
+ * for them (nav.pickChips, from lib/chipflow.js), not wrapped by Herdr: so
+ * the lines ↑ ↓ move between are the lines a person sees.
+ */
+function spacePicker(t, u, nav) {
+  const { spaces } = picker(nav.filter, whereOf(nav).spaces);
+  const byLine = [];
+  spaces.forEach((s, i) => {
+    const line = nav.pickChips?.[i]?.line ?? 0;
+    (byLine[line] ??= []).push(pickChip(t, u, nav, s));
+  });
+  const line = (label, chips) => h_flex().gap(u(PANEL.gap)).items_center()
+    .child(div().w(u(PANEL.label)).flex_none().text_size(u(10.5)).font_semibold().text_color(t.dim).child(label))
+    .child(h_flex().flex_1().min_w(0).gap(u(CHIP.gap)).items_center().overflow_hidden().children(chips));
+  const lines = byLine.filter(Boolean).map((chips, i) => line(i === 0 ? "Space" : "", chips));
+  const body = lines.length
+    ? v_flex().py(u(3)).gap(u(CHIP.lineGap)).children(lines)
+    : line("Space", [div().h(u(CHIP.height)).flex().items_center().text_size(u(12)).text_color(t.dim).child("No space by that name")]);
+  return panel(t, u, [body], "Type part of a name · ⏎ applies the framed space and frames the next · ← → ↑ ↓ move · Esc goes back to your search");
 }
 
 // ── footer ────────────────────────────────────────────────────────────────
@@ -417,8 +509,9 @@ function hints(nav) {
   const first = (a) => keyLabel(nav.keys[a]?.[0]);
   if (menuOpen(nav)) {
     const clear = menu(nav.filter).clear ? [[CLEAR_KEY, "clear all"]] : [];
-    return [["a–z", "apply"], ["⇧a–z", "apply, stay"], ...clear, [first("dismiss"), "back"]];
+    return [["a–z", "apply"], ["⇧a–z", "apply, stay"], ["/", "space by name"], ...clear, [first("dismiss"), "back"]];
   }
+  if (picking(nav)) return [["type", "space name"], ["←→↑↓", "move"], [first("select"), "apply, next"], [first("dismiss"), "done"]];
   const move = `${first("move_up")}${first("move_down")}`;
   const close = [first("dismiss"), nav.query ? "clear" : "close"];
   let out;
@@ -447,7 +540,7 @@ function footer(t, u, nav) {
   // The tail is the Esc hint, and takes a click only while it reads "close":
   // with a query typed it reads "clear", in the menu "back", and while
   // searching it is Ctrl+C's.
-  const tailChip = nav.mode !== "searching" && !menuOpen(nav) && tail[1] === "close" ? escChip(tail) : chip(tail);
+  const tailChip = nav.mode !== "searching" && !menuOpen(nav) && !picking(nav) && tail[1] === "close" ? escChip(tail) : chip(tail);
   return h_flex().h(u(28)).flex_none().px(u(14)).gap(u(14)).items_center().border_t(1).border_color(t.border).bg(t.chrome)
     .text_size(u(11)).overflow_hidden()
     .children([
@@ -479,5 +572,6 @@ export function navigator(nav, { view, loading }) {
         .child(div().flex_1().min_h(0).pt(u(2)).child(list(t, u, nav, loading)))))
     .child(footer(t, u, nav))
     // Last, so it is drawn over the list.
-    .when(menuOpen(nav), (el) => el.child(filterMenu(t, u, nav)));
+    .when(menuOpen(nav), (el) => el.child(filterMenu(t, u, nav)))
+    .when(picking(nav), (el) => el.child(spacePicker(t, u, nav)));
 }

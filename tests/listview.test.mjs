@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { location } from "../mods/recall/lib/columns.js";
 import { listView } from "../mods/recall/lib/listview.js";
+import { HERE } from "../mods/recall/lib/filter.js";
 import * as mru from "../mods/recall/lib/mru.js";
 import { world, town, HOME, program, ZSH, CLAUDE } from "./fixtures.mjs";
 
@@ -884,6 +885,46 @@ test("only All takes a Filter: every other category lists what it lists without 
     assert.deepEqual(keys(under), keys(without), category);
     assert.equal(under.total, without.total, category);
   }
+});
+
+// Space (#50): a condition on the space a row lives in, by its id, or
+// "here", which stands for the space you are in whenever the list is built.
+const space = (value) => ({ dim: "space", value });
+const here = space(HERE);
+
+test("All under a Space condition keeps the rows that live in that space, the space's own row included", () => {
+  const view = listView("all", town(), "", { filter: [space("sp-api")] });
+  assert.deepEqual(keys(view), ["pane:p-ref", "agent:t-hooks", "space:sp-api"]);
+  assert.equal(view.total, 3);
+});
+
+test("several Space conditions keep the rows in any of those spaces; with another dimension, both must hold", () => {
+  const either = listView("all", town(), "", { filter: [space("sp-api"), space("sp-docs")] });
+  assert.deepEqual(keys(either), ["pane:p-ref", "agent:t-hooks", "agent:t-guide", "pane:p-readme", "tab:tb-guides", "space:sp-api"]);
+  const agentsThere = listView("all", town(), "", { filter: [space("sp-api"), kind("agent"), space("sp-docs")] });
+  assert.deepEqual(keys(agentsThere), ["agent:t-hooks", "agent:t-guide"]);
+});
+
+test("a linked worktree is its own space: its main checkout's condition leaves it out, and its own keeps only it", () => {
+  const snap = town();
+  snap.worktrees = new Map([["sp-infra", { linked: true, main: "sp-docs", repo: "docs", branch: "feat" }]]);
+  assert.deepEqual(keys(listView("all", snap, "", { filter: [space("sp-docs")] })), ["agent:t-guide", "pane:p-readme", "tab:tb-guides"]);
+  assert.deepEqual(keys(listView("all", snap, "", { filter: [space("sp-infra")] })), ["agent:t-plan", "pane:p-tf", "space:sp-infra"]);
+});
+
+test("here keeps the rows of the space you are in, and the same condition follows you to another space", () => {
+  const snap = town();
+  assert.deepEqual(keys(listView("all", snap, "", { filter: [here] })), [
+    "agent:t-cart", "pane:p-dev", "agent:t-review", "pane:p-cartsh", "tab:tb-checkout", "space:sp-web",
+  ]);
+  snap.focused = { space: "sp-infra", tab: "tb-tf", pane: "p-tf", terminal: "t-tf", shown: null, agent: null, cwd: "/srv/infra" };
+  assert.deepEqual(keys(listView("all", snap, "", { filter: [here] })), ["agent:t-plan", "pane:p-tf", "space:sp-infra"]);
+});
+
+test("here is one more space among the Space conditions, and another dimension still has to hold", () => {
+  assert.deepEqual(keys(listView("all", town(), "", { filter: [here, space("sp-api"), status("working")] })), [
+    "agent:t-cart", "tab:tb-checkout", "space:sp-web",
+  ]);
 });
 
 // The `previous` tag: with nothing typed, the row Enter goes back to says

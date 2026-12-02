@@ -1,0 +1,36 @@
+// Contract: how a row of chips wraps in the Filter's panel under the
+// header, worked out from text widths, since Herdr gives a mod no way to
+// measure what it drew. Each chip gets its line and its horizontal middle,
+// which is what moving the frame a line up or down needs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { flowChips, pickerChips } from "../mods/recall/lib/chipflow.js";
+import { metricsFor } from "../mods/recall/lib/textwidth.js";
+
+test("chips fill a line left to right, gap between them, and one that does not fit starts the next line at the left", () => {
+  assert.deepEqual(flowChips([40, 60, 30, 50], 120, 6), [
+    { line: 0, x: 0, width: 40, mid: 20 },
+    { line: 0, x: 46, width: 60, mid: 76 },
+    { line: 1, x: 0, width: 30, mid: 15 },
+    { line: 1, x: 36, width: 50, mid: 61 },
+  ]);
+});
+
+test("a chip that fills the room exactly fits; one wider than the room sits alone on its line", () => {
+  assert.deepEqual(flowChips([50, 64], 120, 6).map((c) => c.line), [0, 0]);
+  assert.deepEqual(flowChips([30, 200, 30], 120, 6).map((c) => c.line), [0, 1, 2]);
+  assert.deepEqual(flowChips([], 120, 6), []);
+});
+
+test("the picker wraps space names where their drawn width says, in the menu's width less its padding and the line's label", () => {
+  // "mmmm" in Geist at 12px: 4 × 0.867 × 12 × 1.02 = 42.4, so 43 + 1 = 44px of
+  // text, and 8px padding and a 1px border a side make a 62px chip. Three of
+  // them and two 6px gaps take 198px. The menu is the list's width less 1px
+  // (it starts past the rail's border), 12px padding a side, the 54px label
+  // and its 6px gap: 85px in all.
+  const names = ["mmmm", "mmmm", "mmmm", "mmmm"];
+  const geist = metricsFor(null);
+  assert.deepEqual(pickerChips(names, 283, geist).map((c) => c.line), [0, 0, 0, 1]);
+  assert.deepEqual(pickerChips(names, 282, geist).map((c) => c.line), [0, 0, 1, 1]);
+  assert.deepEqual(pickerChips(names, 283, geist).map((c) => c.mid), [31, 99, 167, 31]);
+});

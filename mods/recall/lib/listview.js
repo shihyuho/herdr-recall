@@ -17,7 +17,8 @@
 //   ({ paneState, content, procs, listeners }, see clues.js).
 // - options.filter: All's Filter, its conditions as [{ dim, value }]
 //   (see filter.js). All lists only the rows it leaves, before the query;
-//   other categories ignore it.
+//   other categories ignore it. A "here" condition is the space you are in
+//   as this list is built (snap.focused.space), so it follows you.
 //
 // - rows: [{ item, hits, previous }] in display order; `hits[fieldKey]`
 //   lists the highlighted code points of that field. `previous` is true on
@@ -78,7 +79,8 @@ export function listView(category, snap, query, options = {}) {
   }
   const items = buildItems(category, snap, { agentSort: options.agentSort });
   const conditions = category === "all" ? options.filter ?? [] : [];
-  const kept = items.filter((i) => passes(i, conditions));
+  // "Here" is the space you are in as this list is built, so it follows you.
+  const kept = items.filter((i) => passes(i, conditions, snap.focused?.space ?? null));
   const rows = tiered(kept, query, (i) => i.fields);
   const matched = rows.length;
   // All finds nothing: offer the search that looks deeper (Clues keeps the

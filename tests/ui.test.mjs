@@ -7,12 +7,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CATEGORY_IDS, DEFAULT_KEYS } from "../mods/recall/lib/config.js";
-import { emptyFilter, filterStep } from "../mods/recall/lib/filter.js";
+import { emptyFilter, filterStep, HERE, picker } from "../mods/recall/lib/filter.js";
+import { pickerChips } from "../mods/recall/lib/chipflow.js";
+import { spaceNames } from "../mods/recall/lib/items.js";
 import { listView } from "../mods/recall/lib/listview.js";
+import { metricsFor } from "../mods/recall/lib/textwidth.js";
 import { town, world } from "./fixtures.mjs";
 import { drawnElements, drawnRows } from "./herdr-runtime.mjs";
 
-const { navigator, searchPlaceholder, PILLS_CONTEXT } = await import("../mods/recall/ui.js");
+const { navigator, searchPlaceholder, PILLS_CONTEXT, PICK_CONTEXT, PICK_EMPTY_CONTEXT } = await import("../mods/recall/ui.js");
 
 /** Tabs, nothing typed unless `query` is: world()'s rows, the second selected. `state` is what differs in the navigator. */
 function dialog(state = {}, query = "") {
@@ -236,16 +239,21 @@ const agentKind = { dim: "kind", value: "agent" };
  * steps its Filter as the real one does, so a click's effect can be read
  * back from `nav.filter`.
  */
-function filtered({ conditions = [], mode = "none", query = "", category = "all", ...state } = {}) {
+function filtered({ conditions = [], mode = "none", query = "", category = "all", pick, listWidth = 700, ...state } = {}) {
+  const snap = town();
+  const spaces = spaceNames(snap);
+  const filter = mode === "picking" ? { conditions, mode, pick: pick ?? { name: "", at: 0 } } : { conditions, mode };
   const nav = {
     category, categories: CATEGORY_IDS, at: 0, scroll: {}, input: {}, mode: "type", agentSort: "mru",
     widths: { name: 200, location: 120, folder: 160, branch: 80, status: 60 },
     resizing: null, keys: DEFAULT_KEYS, configError: null, scale: 1, query,
-    filter: { conditions, mode },
-    filterEvent(event) { this.filter = filterStep(this.filter, event, { query: this.query, category: this.category }).filter; },
+    filter, spaces, here: snap.focused.space,
+    // Where the picker's spaces sit, as the navigator works it out for a list this wide.
+    pickChips: mode === "picking" ? pickerChips(picker(filter, spaces).spaces.map((s) => s.name), listWidth, metricsFor(null)) : [],
+    filterEvent(event) { this.filter = filterStep(this.filter, event, { query: this.query, category: this.category, spaces }).filter; },
     ...state,
   };
-  const view = listView(category, town(), query, { filter: nav.filter.conditions });
+  const view = listView(category, snap, query, { filter: nav.filter.conditions });
   nav.rows = view.rows;
   return { nav, drawn: drawnElements(navigator(nav, { view, loading: false })) };
 }
@@ -284,7 +292,7 @@ test("a click on a pill opens the menu; a click on its × removes its dimension 
 
 const options = (drawn) => byId(drawn, /^recall-option-/);
 
-test("the menu shows only while it is open: Status and Kind, each option with its own id, its letter and its name", () => {
+test("the menu shows only while it is open: Status, Kind and Space, each option with its own id, its letter and its name", () => {
   assert.deepEqual(options(filtered().drawn), []);
   const { drawn } = filtered({ mode: "menu" });
   assert.deepEqual(options(drawn).map((el) => [el.styles.id, said(el)]), [
@@ -292,9 +300,107 @@ test("the menu shows only while it is open: Status and Kind, each option with it
     ["recall-option-status-working", "wworking"], ["recall-option-status-idle", "iidle"],
     ["recall-option-kind-agent", "aagent"], ["recall-option-kind-pane", "ppane"],
     ["recall-option-kind-tab", "ttab"], ["recall-option-kind-space", "sspace"],
+    ["recall-option-space-here", "hhere (storefront)"], ["recall-option-space-pick", "/by name…"],
   ]);
-  const lines = drawn.filter((el) => ["Status", "Kind"].includes(strings(el)));
-  assert.deepEqual(lines.map(strings), ["Status", "Kind"]);
+  const lines = drawn.filter((el) => ["Status", "Kind", "Space"].includes(strings(el)));
+  assert.deepEqual(lines.map(strings), ["Status", "Kind", "Space"]);
+});
+
+// ── Space (#50): the menu's Space line, the picker, and their clicks ──
+
+const inSpace = (value) => ({ dim: "space", value });
+
+test("the menu's Space line shows every applied space pressed, by name, after here, each with its own id and no letter", () => {
+  const { drawn } = filtered({ mode: "menu", conditions: [inSpace("sp-docs"), inSpace(HERE)] });
+  const spaceLine = options(drawn).filter((el) => el.styles.id.startsWith("recall-option-space-"));
+  assert.deepEqual(spaceLine.map((el) => [el.styles.id, said(el), el.styles.bg ?? "-"]), [
+    ["recall-option-space-here", "hhere (storefront)", "selected"],
+    ["recall-option-space-sp-docs", "docs", "selected"],
+    ["recall-option-space-pick", "/by name…", "-"],
+  ]);
+});
+
+test("a click on an applied space in the menu removes it; a click on / starts picking; neither reaches the row under it", () => {
+  const remove = filtered({ mode: "menu", conditions: [inSpace("sp-docs"), blocked] });
+  assert.equal(pressClick(byId(remove.drawn, /^recall-option-space-sp-docs$/)[0]).stopped, 1);
+  assert.deepEqual(remove.nav.filter, { conditions: [blocked], mode: "none" });
+
+  const start = filtered({ mode: "menu", conditions: [blocked] });
+  assert.equal(pressClick(byId(start.drawn, /^recall-option-space-pick$/)[0]).stopped, 1);
+  assert.equal(start.nav.filter.mode, "picking");
+});
+
+test("a Space pill reads `in` and the space's name", () => {
+  const { drawn } = filtered({ conditions: [inSpace(HERE)] });
+  assert.deepEqual(byId(drawn, /^recall-pill-space$/).map((el) => said(el).replace("×", "")), ["in here (storefront)"]);
+});
+
+const picks = (drawn) => byId(drawn, /^recall-pick-/);
+
+test("while picking, the search field asks for a space's name and counts matches over spaces, an `in…` pill after the others", () => {
+  assert.equal(searchPlaceholder({ category: "all", filter: { conditions: [blocked], mode: "picking", pick: { name: "", at: 0 } } }), "Space name");
+  const { drawn } = filtered({ mode: "picking", conditions: [blocked], pick: { name: "pay", at: 0 }, query: "cart" });
+  assert.ok(shownText(drawn).includes("1/4"), "payments-api, of four spaces");
+  assert.ok(shownText(drawn).includes("in…"));
+  assert.ok(!shownText(drawn).includes("1/1"), "not the query's count");
+});
+
+test("the picker lists the spaces in Herdr's order, each with its own id, lighting up under the pointer with a hand", () => {
+  assert.deepEqual(picks(filtered({ mode: "menu" }).drawn), [], "only while picking");
+  const { drawn } = filtered({ mode: "picking" });
+  assert.deepEqual(picks(drawn).map((el) => [el.styles.id, said(el)]), [
+    ["recall-pick-sp-web", "storefront"], ["recall-pick-sp-api", "payments-api"],
+    ["recall-pick-sp-docs", "docs"], ["recall-pick-sp-infra", "infra"],
+  ]);
+  for (const el of picks(drawn)) {
+    assert.equal(el.styles.cursor_pointer, true, el.styles.id);
+    assert.ok(el.hover.bg, el.styles.id);
+  }
+});
+
+test("in the picker, applied spaces look pressed and the framed one is framed in the accent", () => {
+  const { drawn } = filtered({ mode: "picking", conditions: [inSpace("sp-docs")], pick: { name: "", at: 1 } });
+  const look = (el) => `${el.styles.bg ?? "-"} ${el.styles.border_color}`;
+  assert.deepEqual(picks(drawn).map(look), ["- chrome", "- accent", "selected selected", "- chrome"]);
+});
+
+test("the picker draws its spaces in the lines the navigator worked out, so ↑ ↓ move between the lines a person sees", () => {
+  // Chips of 74, 97, 47 and 44px (12px Geist, 8px padding and a 1px border a
+  // side), 6px apart: at a 283px list the lines hold 198px, so storefront and
+  // payments-api fill the first and docs and infra go to the next.
+  const perLine = (listWidth) => filtered({ mode: "picking", listWidth }).drawn
+    .map((el) => el.children.map((c) => drawnElements(c)[0]).filter((c) => /^recall-pick-/.test(c?.styles.id ?? "")))
+    .filter((chips) => chips.length)
+    .map((chips) => chips.map(said));
+  assert.deepEqual(perLine(700), [["storefront", "payments-api", "docs", "infra"]]);
+  assert.deepEqual(perLine(283), [["storefront", "payments-api"], ["docs", "infra"]]);
+});
+
+test("a click on a space in the picker applies it and ends picking, and goes no further", () => {
+  const { drawn, nav } = filtered({ mode: "picking", conditions: [blocked] });
+  assert.equal(pressClick(byId(drawn, /^recall-pick-sp-infra$/)[0]).stopped, 1);
+  assert.deepEqual(nav.filter, { conditions: [blocked, inSpace("sp-infra")], mode: "none" });
+});
+
+test("with no space by that name, the picker says so", () => {
+  const { drawn } = filtered({ mode: "picking", pick: { name: "zzz", at: 0 } });
+  assert.deepEqual(picks(drawn), []);
+  assert.ok(shownText(drawn).includes("No space by that name"));
+});
+
+// While picking, the search field takes ← → and ⌫ before the dialog hears
+// them. It sits in a key context of its own, so bindings there hand ← → to
+// the picker, and ⌫ too while the name is empty; with letters typed ⌫ deletes.
+test("while picking, the search field sits in the key context that hands ← → to the picker, and ⌫ only while the name is empty", () => {
+  const contexts = (state) => filtered(state).drawn.map((el) => el.styles.key_context).filter((c) => [PILLS_CONTEXT, PICK_CONTEXT, PICK_EMPTY_CONTEXT].includes(c));
+  assert.deepEqual(contexts({ mode: "picking", conditions: [blocked] }), [PICK_EMPTY_CONTEXT]);
+  assert.deepEqual(contexts({ mode: "picking", conditions: [blocked], pick: { name: "do", at: 0 } }), [PICK_CONTEXT]);
+});
+
+test("while picking, the footer names the picker's keys, and Esc is a plain chip that does not close the dialog", () => {
+  const { drawn } = filtered({ mode: "picking" });
+  assert.deepEqual(footerChips(drawn).map(([keys, label]) => `${keys} ${label}`), ["type space name", "←→↑↓ move", "⏎ apply, next", "esc done"]);
+  assert.deepEqual(byId(drawn, /^recall-esc-footer$/), []);
 });
 
 test("in the menu, applied options look pressed and the others do not; x clear all is offered only when something is applied", () => {
@@ -364,8 +470,8 @@ test("the footer's key chips follow the mode: ⌃F filter on All, ⌫ and ⌃U o
   assert.deepEqual(labels(), ["⏎ open", "↑↓ move", "⇥ category", "⌃F filter", "esc close"]);
   assert.deepEqual(labels({ conditions: [blocked] }), ["⏎ open", "↑↓ move", "⇥ category", "⌃F filter", "⌫ remove", "⌃U clear all", "esc close"]);
   assert.deepEqual(labels({ conditions: [blocked], query: "cart" }), ["⏎ open", "↑↓ move", "⇥ category", "⌃F filter", "esc clear"]);
-  assert.deepEqual(labels({ conditions: [blocked], mode: "menu" }), ["a–z apply", "⇧a–z apply, stay", "x clear all", "esc back"]);
-  assert.deepEqual(labels({ mode: "menu" }), ["a–z apply", "⇧a–z apply, stay", "esc back"]);
+  assert.deepEqual(labels({ conditions: [blocked], mode: "menu" }), ["a–z apply", "⇧a–z apply, stay", "/ space by name", "x clear all", "esc back"]);
+  assert.deepEqual(labels({ mode: "menu" }), ["a–z apply", "⇧a–z apply, stay", "/ space by name", "esc back"]);
   assert.deepEqual(labels({ conditions: [blocked], category: "tabs" }), ["⏎ open", "↑↓ move", "⇥ category", "esc close"]);
 });
 
