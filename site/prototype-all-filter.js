@@ -124,8 +124,15 @@ function view() {
   const resting = listView("all", state.snap, "", { cluesAvailable: false }).rows;
   const narrowed = resting.filter((r) => passes(r.item));
   const rows = listView("all", state.snap, state.query, { cluesAvailable: false }).rows.filter((r) => passes(r.item));
-  const selected = Math.max(0, rows.findIndex((r) => !r.item.current));
-  return { rows, count: rows.length, total: narrowed.length, all: resting.length, resting, selected };
+  // The place Enter goes back to. When the conditions leave it out and nothing is typed, it is
+  // pinned first anyway, marked, and not counted: ⌘E ⏎ goes back whatever was left applied.
+  const back = resting.find((r) => !r.item.current);
+  const pin = state.filters.length && !state.query.trim() && back && !passes(back.item);
+  if (pin) rows.unshift({ ...back, pinned: true });
+  // Nothing typed: the previous place carries its tag wherever it sits, pinned or not.
+  if (!state.query.trim() && back) rows.forEach((r) => { if (r.item.key === back.item.key) r.previous = true; });
+  const selected = pin ? 0 : Math.max(0, rows.findIndex((r) => !r.item.current));
+  return { rows, count: rows.length - (pin ? 1 : 0), total: narrowed.length, all: resting.length, resting, selected };
 }
 
 /* ---------- drawing ---------- */
@@ -250,14 +257,16 @@ function draw(v) {
     const why = state.filters.length ? (state.query ? "Nothing matches under these conditions" : "Nothing under these conditions") : state.query ? "Nothing matches" : "Nothing here yet";
     rowsEl.innerHTML = `<div class="dlg-empty">${why}</div>`;
   } else {
-    rowsEl.innerHTML = v.rows.map(({ item, hits }, i) => {
+    rowsEl.innerHTML = v.rows.map(({ item, hits, pinned, previous }, i) => {
       const name = [
         item.crumb ? highlighted(item.crumb, hits.where, "crumb") : "",
         highlighted(item.title, hits.title, "tt"),
+        item.current ? `<span class="tag quiet">current</span>` : "",
+        previous ? `<span class="tag">previous</span>` : "",
         item.message ? `<span class="msg">${esc(item.message)}</span>` : "",
       ].join("");
       const word = STATUS_WORD[item.status];
-      return `<div class="r ${i === state.at ? "sel" : ""} ${item.current ? "cur" : ""}" role="option" aria-selected="${i === state.at}" data-i="${i}">`
+      return `<div class="r ${i === state.at ? "sel" : ""} ${item.current ? "cur" : ""} ${pinned ? "pinned" : ""}" role="option" aria-selected="${i === state.at}" data-i="${i}">`
         + glyph(item.status)
         + `<span class="c-ic">${icon(KIND_ICON[item.kind] ?? "panes")}</span>`
         + `<span class="c-nm"><span class="line">${name}</span></span>`
@@ -321,7 +330,7 @@ function drawPanel(v) {
       <dt>列數</dt><dd>顯示 <b>${v.count}</b> · 條件內共 <b>${v.total}</b> · All 全部 ${v.all}</dd>
       <dt>⏎ 會去</dt><dd class="${target ? "" : "none"}">${target ? esc((target.crumb ?? "") + target.title) : "沒有列"}</dd>
     </dl>
-    ${lost ? `<div class="warn">上一個位置「${esc((back.crumb ?? "") + back.title)}」被條件濾掉了，所以開啟後按 ⏎ 不會回到那裡。</div>` : ""}
+    ${lost ? `<div class="warn">上一個位置「${esc((back.crumb ?? "") + back.title)}」不符合條件。${state.query.trim() ? "正在打字，所以不釘。" : "它仍釘在第一列（標 previous、不計數），⌘E ⏎ 照樣回得去。"}</div>` : ""}
     <div class="acts"><button type="button" id="clear">清空條件</button><button type="button" id="reset">重置 demo</button></div>`;
 
   const common = [
@@ -611,6 +620,9 @@ function step(by) {
 }
 document.getElementById("prev").addEventListener("click", () => step(-1));
 document.getElementById("next").addEventListener("click", () => step(1));
+
+// ?filters=status:blocked,space:sp-pay starts with those conditions applied (for links and screenshots).
+state.filters = (params.get("filters") ?? "").split(",").filter(Boolean).map((p) => { const [dim, value] = p.split(":"); return { dim, value }; });
 
 setVariant(variant);
 input.focus({ preventScroll: true });

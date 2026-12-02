@@ -41,6 +41,21 @@
     }
     .pill button:hover { background: var(--d-raised); color: var(--d-fg); }
 
+    /* the previous place, pinned above the rows the conditions leave */
+    .r.pinned { margin-bottom: 5px; }
+    .r.pinned::after {
+      content: ""; position: absolute; left: 8px; right: 8px; bottom: -3px; border-bottom: 1px dashed var(--d-border);
+    }
+    .r { position: relative; }
+    .r.pinned .crumb, .r.pinned .tt { color: var(--d-muted); font-weight: 400; }
+    .tag {
+      flex: none; margin-left: 8px; padding: 0 6px; height: 16px; line-height: 15px; border-radius: 5px;
+      border: 1px solid color-mix(in srgb, var(--d-accent) 55%, transparent); color: var(--d-accent);
+      font-size: 10.5px; letter-spacing: .02em;
+    }
+
+    .tag.quiet { border-color: var(--d-border); color: var(--d-dim); font-weight: 400; }
+
     /* variant A: the menu under the header */
     .menu {
       position: absolute; top: 49px; left: 61px; right: 0; z-index: 3;
