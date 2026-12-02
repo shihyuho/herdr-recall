@@ -54,7 +54,10 @@
       font-size: 10.5px; letter-spacing: .02em;
     }
 
-    .tag.quiet { border-color: var(--d-border); color: var(--d-dim); font-weight: 400; }
+    .tag.quiet {
+      border-color: color-mix(in srgb, var(--d-yellow) 60%, transparent); color: var(--d-yellow);
+      background: color-mix(in srgb, var(--d-yellow) 14%, transparent); font-weight: 500;
+    }
 
     /* variant A: the menu under the header */
     .menu {
