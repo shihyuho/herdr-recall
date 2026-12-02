@@ -29,7 +29,7 @@ import { columnNeeds, dragWidth, drawnListWidth, fitColumns, headWidths, loadKep
 import { DESIGN_TEXT, pickFont, textScale } from "./lib/look.js";
 import { metricsFor } from "./lib/textwidth.js";
 import { isCurrentTracker, trackerWindow } from "./lib/tracker.js";
-import { emptyFilter, expanded, filterStep, picker } from "./lib/filter.js";
+import { emptyFilter, expanded, filterStep, keptConditions, picker } from "./lib/filter.js";
 import { expandedChips, pickerChips } from "./lib/chipflow.js";
 import { spaceNames } from "./lib/items.js";
 import { navigator, PICK_CONTEXT, PICK_EMPTY_CONTEXT, PILLS_CONTEXT, SEARCH_PLACEHOLDERS, searchPlaceholder } from "./ui.js";
@@ -40,6 +40,7 @@ const OPEN = "recall.open";
 const LAST = "recall.last";
 const KEPT = "recall.widths";
 const LOOK = "recall.look";
+const FILTER = "recall.filter";
 const BEAT = 1500;
 const FRESH = 4000;
 // The git probe that groups worktrees is given this long (Herdr's default is 30 s), a budget of its own.
@@ -201,8 +202,10 @@ export default class Recall extends View {
     this.data = this.refresh.data;
     this.handle = cx.focus_handle();
     this.scroll = VirtualListScrollHandle.new();
-    // All's Filter, for as long as the dialog is open.
-    this.filter = emptyFilter();
+    // All's Filter: the conditions kept last time, from the first frame; never the mode or the query.
+    // Herdr's spaces are known at once; an empty list can only mean not yet, since Recall opens in a space.
+    const spaceIds = spaces().map((s) => s.id);
+    this.filter = { ...emptyFilter(), conditions: keptConditions(shared(FILTER), spaceIds.length ? spaceIds : null) };
     // Herdr sets an input's placeholder only when it is made: one input per
     // text, and the one drawn is the one whose text fits the Filter now.
     this.inputs = new Map(SEARCH_PLACEHOLDERS.map((text) => [text, this.newInput(text)]));
@@ -485,10 +488,17 @@ export default class Recall extends View {
     if (filter.conditions !== before.conditions) {
       this.at = null;
       this.follow = true;
+      this.keepFilter();
     }
     if (query !== this.query) this.setQuery(query);
     this.syncInput();
     if (filter.mode !== before.mode) this.focusForMode();
+  }
+
+  /** Keeps the conditions, and only them, for the next open; none kept reads as null. */
+  keepFilter() {
+    const kept = this.filter.conditions.length ? this.filter.conditions : null;
+    if (JSON.stringify(shared(FILTER) ?? null) !== JSON.stringify(kept)) setShared(FILTER, kept);
   }
 
   cycleCategory(step) {

@@ -43,6 +43,8 @@
 //            shows; `where` is { spaces, here }, what the Space conditions
 //            point at.
 //   lineMove(chips, at, down): the chip a line below or above, as drawn.
+//   keptConditions(kept, spaceIds): the conditions to apply on open from
+//            those kept in shared state, against the spaces that exist.
 
 import { tiered } from "./fuzzy.js";
 import { isPrintable } from "./config.js";
@@ -72,6 +74,27 @@ export function emptyFilter() {
 }
 
 const isApplied = (conditions, dim, value) => conditions.some((c) => c.dim === dim && c.value === value);
+
+/** A kept Space condition's value that can still apply: here, or a space that exists (any space id while they are not known). */
+const isKeptSpace = (value, spaceIds) => value === HERE || (spaceIds ? spaceIds.includes(value) : typeof value === "string" && value !== "");
+
+/**
+ * The conditions to apply from those kept in shared state (the Filter is
+ * remembered between opens; the mode and the query never are), read
+ * against `spaceIds`, the ids of the spaces that exist now, or null while
+ * they are not known. A Space condition whose space is gone is dropped,
+ * here is kept as here, a value that is not a known status, kind or space
+ * is dropped, duplicates read once where they first stood, and the order
+ * kept is kept, since it is the pills' order. Anything but a list reads as
+ * no Filter.
+ */
+export function keptConditions(kept, spaceIds) {
+  if (!Array.isArray(kept)) return [];
+  const known = (c) => c?.dim === "space"
+    ? isKeptSpace(c.value, spaceIds)
+    : OPTIONS.some((o) => o.dim === c?.dim && o.value === c.value);
+  return kept.filter(known).reduce((read, { dim, value }) => (isApplied(read, dim, value) ? read : [...read, { dim, value }]), []);
+}
 
 /** The conditions with one applied, or removed when it already was. */
 function toggled(conditions, dim, value) {
