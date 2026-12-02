@@ -151,6 +151,11 @@ function spaceLabel(space, worktrees) {
   return space.name;
 }
 
+/** Every space as [{ id, name }] in Herdr's order, by Recall's name for it (a linked worktree's reads "repo ⎇ branch"). */
+export function spaceNames(snap) {
+  return snap.spaces.map((s) => ({ id: s.id, name: spaceLabel(s, snap.worktrees) }));
+}
+
 /** Every space as a row, in Herdr's order. */
 function spaceRows(snap, ix) {
   return snap.spaces.map((s) => {

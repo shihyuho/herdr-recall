@@ -21,7 +21,8 @@
 export const CATEGORY_IDS = ["all", "spaces", "tabs", "panes", "agents", "clues"];
 const CATEGORY_ALIASES = { workspaces: "spaces", workspace: "spaces", ws: "spaces", others: "clues" };
 
-export const ACTIONS = ["next_category", "previous_category", "move_up", "move_down", "select", "dismiss", "force_quit", "backspace"];
+// `filter` opens All's Filter menu; `clear` clears the query, then the Filter.
+export const ACTIONS = ["next_category", "previous_category", "move_up", "move_down", "select", "dismiss", "force_quit", "backspace", "filter", "clear"];
 export const DEFAULT_KEYS = {
   next_category: ["tab"],
   previous_category: ["shift-tab"],
@@ -31,6 +32,8 @@ export const DEFAULT_KEYS = {
   dismiss: ["escape"],
   force_quit: ["ctrl-c"],
   backspace: ["backspace"],
+  filter: ["ctrl-f"],
+  clear: ["ctrl-u"],
 };
 const MODAL_ACTIONS = ["move_up", "move_down", "next_category", "previous_category"];
 
@@ -117,19 +120,33 @@ export function isPrintable(keystroke) {
 }
 
 /**
- * Keybindings, each action defaulting on its own. A malformed table (not an
- * object, or an action that is not a list of strings) falls back to every
- * default, as the navigator does.
+ * The actions whose default keystroke gives way to a recall.json that already
+ * binds it to another action. They came after the others, and the navigator
+ * binds them ahead of the keys it handles itself, so a default they took
+ * would silently end a binding the person made before they existed.
+ */
+const YIELDING_ACTIONS = ["filter", "clear"];
+
+/**
+ * Keybindings, each action defaulting on its own. A defaulted `filter` or
+ * `clear` keystroke that recall.json gives another action is left to that
+ * action. A malformed table (not an object, or an action that is not a
+ * list of strings) falls back to every default, as the navigator does.
  */
 export function normalizeKeys(value) {
   if (value === undefined || value === null) return defaults();
   if (typeof value !== "object" || Array.isArray(value)) return defaults();
   const out = {};
+  const given = new Set();
   for (const action of ACTIONS) {
     const list = value[action];
     if (list === undefined) { out[action] = [...DEFAULT_KEYS[action]]; continue; }
     if (!Array.isArray(list) || list.some((k) => typeof k !== "string")) return defaults();
     out[action] = list.map(normalizeKey).filter(Boolean);
+    for (const k of out[action]) given.add(k);
+  }
+  for (const action of YIELDING_ACTIONS) {
+    if (value[action] === undefined) out[action] = out[action].filter((k) => !given.has(k));
   }
   return out;
 }
@@ -143,6 +160,16 @@ export function isModal(keys) {
 export function actionFor(keys, keystroke) {
   for (const a of ACTIONS) if (keys[a].includes(keystroke)) return a;
   return null;
+}
+
+const KEY_GLYPH = { enter: "⏎", escape: "esc", tab: "⇥", up: "↑", down: "↓", left: "←", right: "→", backspace: "⌫", space: "␣" };
+const MOD_GLYPH = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" };
+/** A keystroke as the footer names it: "shift-tab" → "⇧⇥". */
+export function keyLabel(keystroke) {
+  if (!keystroke) return "";
+  const parts = keystroke.split("-");
+  const key = parts.pop();
+  return parts.map((m) => MOD_GLYPH[m] ?? m).join("") + (KEY_GLYPH[key] ?? (key.length === 1 ? key.toUpperCase() : key));
 }
 
 /** The font family asked for, trimmed; null when none is: Recall then uses Herdr's interface font. */

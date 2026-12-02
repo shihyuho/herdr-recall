@@ -21,6 +21,7 @@
 // focused, so it follows the visited rows, first among the rest as blocked.
 
 import * as mru from "./lib/mru.js";
+import { HERE } from "./lib/filter.js";
 
 export const HOME = "/Users/you";
 const code = (name) => `${HOME}/code/${name}`;
@@ -183,6 +184,18 @@ export function createWorld() {
   ];
 
   return { snap, clueData: { paneState, content, procs, listeners } };
+}
+
+/**
+ * The Filter a "Try it" button names in its `data-filter`: conditions as
+ * `dim:value`, comma-separated, in the order they are added, and `here` for
+ * the space you are in (`status:blocked,space:here`).
+ */
+export function tryFilter(spec) {
+  return String(spec ?? "").split(",").map((c) => c.trim()).filter(Boolean).map((c) => {
+    const [dim, value] = c.split(":");
+    return { dim, value: dim === "space" && value === "here" ? HERE : value };
+  });
 }
 
 /** Where a row takes you: the pane to focus, by the row's kind. */

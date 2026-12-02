@@ -2,13 +2,21 @@
    The demo draws the dialog in HTML, but every list rule (rows, order,
    search, tiers, selection, Clues) comes from Recall's own lib/, which the
    site links in rather than copies: lib/listview.js is the same seam the
-   mod and its tests use. No dependencies. */
+   mod and its tests use, and All's Filter is lib/filter.js's reducer, fed
+   the same keys and clicks main.js feeds it. No dependencies. */
 
 import { listView } from "./lib/listview.js";
 import { segments } from "./lib/fuzzy.js";
 import { location } from "./lib/columns.js";
-import { STATUS_WORD } from "./lib/items.js";
-import { createWorld, focusPane, targetPane, SPACE_COLORS } from "./world.js";
+import { STATUS_WORD, spaceNames } from "./lib/items.js";
+import {
+  CLEAR_KEY, emptyFilter, emptyText, expanded, filterFooter, filterStep, keptConditions, menu, panelFooter, panelHint, picker, pills,
+  placeholder, searchCount,
+} from "./lib/filter.js";
+import { chipRows, expandedLeads, panelChips } from "./lib/chipflow.js";
+import { metricsFor } from "./lib/textwidth.js";
+import { actionFor, normalizeKeys } from "./lib/config.js";
+import { createWorld, focusPane, targetPane, tryFilter, SPACE_COLORS } from "./world.js";
 import { describe } from "./herdr-versions.js";
 
 /* ---------- theme toggle ---------- */
@@ -80,6 +88,18 @@ const SORTS = [["mru", "Recent"], ["priority", "Priority"], ["grouped", "Grouped
 const KIND_ICON = { space: "spaces", tab: "tabs", pane: "panes", agent: "agents", clue: "panes", hint: "search", "to-clues": "search" };
 const CLUE_COLOR = { ssh: "cyan", cmd: "yellow", file: "magenta", term: "blue", port: "cyan", pid: "magenta" };
 const CHIP_COLOR = { ".": "accent", port: "cyan", pid: "magenta" };
+// recall.json's keybindings with nothing set: the keys the demo answers to.
+const KEYS = normalizeKeys(undefined);
+// A browser key as Herdr spells a keystroke (see lib/config.js's normalizeKey).
+const NAMED_KEYS = {
+  ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", Enter: "enter", Escape: "escape",
+  Backspace: "backspace", Delete: "delete", Tab: "tab", " ": "space", Home: "home", End: "end", PageUp: "pageup", PageDown: "pagedown",
+};
+function keystroke(e) {
+  const name = NAMED_KEYS[e.key] ?? ([...e.key].length === 1 ? e.key.toLowerCase() : null);
+  if (!name) return null; // a modifier on its own
+  return [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", name].filter(Boolean).join("-");
+}
 
 const dlg = document.getElementById("dlg");
 const whereEl = document.getElementById("where");
@@ -121,6 +141,9 @@ if (dlg) {
     rows: [],
     open: true,
     now: 5000,
+    // All's Filter, kept for this visit to the page as the mod keeps it
+    // between opens: the conditions outlive a close, the mode does not.
+    filter: emptyFilter(),
   };
 
   dlg.classList.add("live");
@@ -129,6 +152,7 @@ if (dlg) {
       <div class="dlg-title"></div>
       <label class="dlg-search">
         ${icon("search")}
+        <span class="dlg-pills"></span>
         <span class="dlg-chip" hidden></span>
         <input type="text" spellcheck="false" autocomplete="off" aria-label="Search" placeholder="Type to search" />
         <span class="dlg-count"></span>
@@ -150,6 +174,7 @@ if (dlg) {
       </div>
     </div>
     <div class="dlg-foot"></div>
+    <div class="dlg-panel" hidden></div>
     <button class="dlg-closed" type="button" hidden><strong>Recall is closed</strong><span>Press <kbd>⌘E</kbd>, or click here, to open it again</span></button>
   `);
 
@@ -163,8 +188,46 @@ if (dlg) {
   const footEl = $(".dlg-foot");
   const locHead = $(".h-loc");
   const closedEl = $(".dlg-closed");
+  const pillsEl = $(".dlg-pills");
+  const panelEl = $(".dlg-panel");
+  const tableEl = $(".dlg-table");
 
-  const view = () => listView(state.category, state.snap, state.query, { agentSort: state.agentSort, clueData: state.clueData });
+  const view = () => listView(state.category, state.snap, state.query, {
+    agentSort: state.agentSort, clueData: state.clueData, conditions: state.filter.conditions,
+  });
+
+  /* ----- All's Filter: lib/filter.js decides, as in main.js; this only applies it ----- */
+
+  /** Where the Space conditions point: the spaces by name in Herdr's order, and the one you are in. */
+  const where = () => ({ spaces: spaceNames(state.snap), here: state.snap.focused?.space ?? null });
+  /** The Filter's menu, picker and expanded view are All's. */
+  const mode = (m) => state.category === "all" && state.filter.mode === m;
+
+  /**
+   * Where the panel draws each chip, worked out by lib/chipflow.js as the
+   * mod works it out: from the list's width, and the text-width estimate
+   * for a font other than Geist. The panel draws these very lines, so the
+   * lines ↑ ↓ move between are the lines a visitor sees.
+   */
+  function layoutChips() {
+    return panelChips(state.filter, where(), tableEl.clientWidth, metricsFor(getComputedStyle(dlg).fontFamily));
+  }
+
+  const filterContext = () => ({ query: state.query, category: state.category, spaces: where().spaces, chips: layoutChips(), navigation: false });
+
+  /** The Filter and the query after an event; new conditions or a new query pick the opening row again. */
+  function takeFilter({ filter, query }) {
+    const reaim = filter.conditions !== state.filter.conditions || query !== state.query;
+    state.filter = filter;
+    state.query = query;
+    refresh(reaim);
+  }
+
+  /** A click, named by what was clicked, or the space's name typed. */
+  function filterEvent(event) {
+    takeFilter(filterStep(state.filter, event, filterContext()));
+    input.focus({ preventScroll: true });
+  }
 
   /** Recompute the rows; `reaim` re-picks the opening selection, as a query change does. */
   function refresh(reaim) {
@@ -183,8 +246,17 @@ if (dlg) {
     sortEl.hidden = c !== "agents";
     sortEl.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sort === state.agentSort)));
     dlg.querySelectorAll(".dlg-rail button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.cat === c)));
-    if (input.value !== state.query) input.value = state.query;
-    countEl.textContent = state.query.trim() && v.total !== null ? `${v.count}/${v.total}` : String(v.count);
+    const picking = mode("picking");
+    const shown = pills(state.filter, c, where());
+    for (const m of ["menu", "picking", "expanded"]) dlg.classList.toggle(`f-${m}`, mode(m));
+    input.placeholder = placeholder(state.filter, c);
+    // While picking, the field holds a space's name; the query waits as it was.
+    const value = picking ? state.filter.pick.name : state.query;
+    if (input.value !== value) input.value = value;
+    countEl.textContent = searchCount(state.filter, { category: c, query: state.query, spaces: where().spaces, count: v.count, total: v.total });
+    pillsEl.innerHTML = shown.map((p) => `<span class="pill" data-pill="${p.dim}" title="${esc(p.tip)}"><span>${esc(p.text)}</span>`
+      + `<button type="button" tabindex="-1" data-remove="${p.dim}" aria-label="Remove ${esc(p.tip)}">×</button></span>`).join("")
+      + (picking ? `<span class="pill pending">in…</span>` : "");
     chip.hidden = !v.label;
     if (v.label) {
       chip.textContent = v.label === "." ? "content" : v.label;
@@ -192,15 +264,71 @@ if (dlg) {
     }
 
     if (!v.rows.length) {
-      rowsEl.innerHTML = `<div class="dlg-empty">${state.query ? "Nothing matches" : "Nothing here yet"}</div>`;
+      rowsEl.innerHTML = `<div class="dlg-empty">${esc(emptyText(state.filter, c, state.query))}</div>`;
     } else {
       rowsEl.innerHTML = v.rows.map((r, i) => rowHtml(r, i)).join("");
     }
     footEl.innerHTML = hints().map(([k, l, cls]) => `<span class="k ${cls ?? ""}"><span>${esc(k)}</span>${esc(l)}</span>`).join("");
+    drawPanel();
     scrollToSelected();
   }
 
-  function rowHtml({ item, hits }, i) {
+  /* ----- the panel under the header: the menu, the space picker, the expanded view ----- */
+
+  /** A line of the panel: its dimension's name in its box, then its chips. */
+  const panelLine = (label, chips, cls) => `<div class="fp-line ${cls}"><b>${esc(label)}</b><div class="fp-chips">${chips.join("")}</div></div>`;
+  /** The line the panel ends with, saying what its keys do. */
+  const hintLine = () => `<div class="fp-hint">${esc(panelHint(state.filter, state.category))}</div>`;
+
+  /**
+   * Chips by the lines chipflow.js worked out for them, not wrapped by the
+   * browser. Each line is led by `leadOf(i)`, i being the index of its
+   * first chip.
+   */
+  function chipLines(chips, layout, leadOf) {
+    return chipRows(chips, layout).map(({ first, chips: drawn }) => panelLine(leadOf(first), drawn, "laid")).join("");
+  }
+
+  /** A menu option: its letter, if it has one, and its name; pressed when applied. */
+  const option = ({ key, label, pressed, data }) => `<button type="button" tabindex="-1" class="fo${key ? "" : " bare"}" aria-pressed="${pressed}" ${data}>`
+    + `${key ? `<kbd>${esc(key)}</kbd>` : ""}<span>${esc(label)}</span></button>`;
+
+  function menuHtml() {
+    const { dims, clear } = menu(state.filter, where());
+    const lines = dims.map((d) => panelLine(d.label, [
+      ...d.options.map((o) => option({ key: o.key, label: o.label, pressed: o.pressed, data: `data-dim="${o.dim}" data-value="${esc(o.value)}"` })),
+      d.pick ? option({ key: d.pick.key, label: d.pick.label, pressed: false, data: `data-pick="1"` }) : "",
+    ], "wraps"));
+    if (clear) lines.push(panelLine("", [option({ key: CLEAR_KEY, label: "clear all", pressed: false, data: `data-clear="1"` })], "wraps"));
+    return lines.join("") + hintLine();
+  }
+
+  function pickerHtml() {
+    const { spaces } = picker(state.filter, where().spaces);
+    const chip = (s) => `<button type="button" tabindex="-1" class="fc${s.pressed ? " on" : ""}${s.framed ? " framed" : ""}" data-space="${esc(s.id)}">`
+      + `${highlighted(s.name, s.hits, "nm")}</button>`;
+    const lines = spaces.length
+      ? chipLines(spaces.map(chip), layoutChips(), (i) => (i === 0 ? "Space" : ""))
+      : panelLine("Space", [`<span class="fp-none">No space by that name</span>`], "laid");
+    return lines + hintLine();
+  }
+
+  function expandedHtml() {
+    const lines = expanded(state.filter, where());
+    const leads = expandedLeads(lines);
+    const html = lines.flatMap((line) => line.chips).map((c) => `<button type="button" tabindex="-1" class="fc on${c.framed ? " framed" : ""}" `
+      + `data-chip-dim="${c.dim}" data-chip-value="${esc(c.value)}">${esc(c.label)}</button>`);
+    return chipLines(html, layoutChips(), (i) => leads[i]) + hintLine();
+  }
+
+  /** The panel, drawn over the top of the list, while the Filter is in one of its modes. */
+  function drawPanel() {
+    const html = mode("menu") ? menuHtml() : mode("picking") ? pickerHtml() : mode("expanded") ? expandedHtml() : "";
+    panelEl.hidden = !html;
+    panelEl.innerHTML = html;
+  }
+
+  function rowHtml({ item, hits, previous, pinned }, i) {
     const isClue = item.kind === "clue" || item.kind === "hint";
     const ic = isClue
       ? `<span class="clue ${item.kind === "hint" ? "" : `cl-${CLUE_COLOR[item.clue] ?? ""}`}">${esc(item.clue)}</span>`
@@ -208,11 +336,17 @@ if (dlg) {
     const name = [
       item.crumb ? highlighted(item.crumb, hits.where, "crumb") : "",
       highlighted(item.title, titleHits(item, hits), "tt"),
+      // Where you are, and where Enter goes back to (listView flags it);
+      // Clues' rows are clues, not places, and carry neither.
+      !isClue && item.current ? `<span class="tag current">current</span>` : "",
+      previous ? `<span class="tag previous">previous</span>` : "",
       item.kind === "hint" ? `<span class="why">(${esc(item.reason)})</span>` : "",
       item.message ? `<span class="msg">${esc(item.message)}</span>` : "",
     ].join("");
     const word = STATUS_WORD[item.status];
-    const cls = ["r", i === state.at ? "sel" : "", item.current ? "cur" : "", item.kind === "hint" ? "hint" : ""].join(" ");
+    const cls = ["r", i === state.at ? "sel" : "", item.current ? "cur" : "", item.kind === "hint" ? "hint" : "",
+      // The previous place, listed though the Filter leaves it out (ADR 0003): quieter, and ruled off.
+      pinned ? "pinned" : ""].join(" ");
     const loc = item.kind === "to-clues" ? "" : location(item);
     return `<div class="${cls}" role="option" aria-selected="${i === state.at}" data-i="${i}">`
       + glyph(item.status)
@@ -233,10 +367,18 @@ if (dlg) {
     return item.crumb ? highlighted(item.crumb.replace(/ › $/u, ""), hits.where, "sub") : "";
   }
 
+  /**
+   * The keys worth knowing now, as ui.js lists them: [keys, what they do,
+   * class], "opt" on one a phone's footer leaves out, "end" on the last.
+   */
   function hints() {
+    const classed = ([k, l, minor]) => [k, l, minor ? "opt" : ""];
+    const panelKeys = panelFooter(state.filter, state.category, KEYS);
+    if (panelKeys) return panelKeys.map((h, i) => (i === panelKeys.length - 1 ? [h[0], h[1], "end"] : classed(h)));
     const out = [["⏎", "open"], ["↑↓", "move"], ["⇥", "category", "opt"]];
     if (state.category === "agents") out.push(["⌃S", "sort", "opt"]);
     if (state.category === "clues") out.push([".", "buffers", "opt"], ["cmd ssh file term port pid", "prefixes", "opt"]);
+    out.push(...filterFooter(state.filter, { category: state.category, query: state.query, navigation: false, keys: KEYS }).map(classed));
     out.push(["esc", state.query ? "clear" : "close", "end"]);
     return out;
   }
@@ -262,6 +404,8 @@ if (dlg) {
 
   function switchTo(category, sort) {
     state.category = category;
+    // Leaving All closes the Filter's menu, picker or expanded view; the conditions stay.
+    state.filter = { conditions: state.filter.conditions, mode: "none" };
     if (sort) state.agentSort = sort;
     refresh(true);
   }
@@ -280,11 +424,15 @@ if (dlg) {
   function setOpen(open, { focus = true } = {}) {
     state.open = open;
     closedEl.hidden = open;
+    // Only the conditions outlive a close, read back as the mod reads its
+    // kept ones against the spaces there are: never the menu, picking or the query.
+    state.filter = { conditions: keptConditions(state.filter.conditions, spaceNames(state.snap).map((s) => s.id)), mode: "none" };
     if (open) {
       state.query = "";
       refresh(true);
       if (focus) input.focus({ preventScroll: true });
     } else {
+      refresh(false);
       input.blur();
     }
   }
@@ -303,11 +451,27 @@ if (dlg) {
   }
 
   input.addEventListener("input", () => {
+    if (mode("picking")) { filterEvent({ type: "name", name: input.value }); return; }
     state.query = input.value;
     refresh(true);
   });
 
   input.addEventListener("keydown", (e) => {
+    // ⌘ keys are Herdr's (⌘E opens and closes Recall), not the dialog's.
+    if (e.metaKey || e.isComposing) return;
+    const k = keystroke(e);
+    if (!k) return;
+    // The Filter first, as in main.js: while its menu is open it takes every
+    // key, while picking every key but those that type the space's name, and
+    // while expanded every key but one that types, which it types itself.
+    const text = [...e.key].length === 1 && !e.ctrlKey && !e.altKey ? e.key : null;
+    const result = filterStep(state.filter, { type: "key", key: k, action: actionFor(KEYS, k), text }, filterContext());
+    if (result.taken) {
+      e.preventDefault();
+      takeFilter(result);
+      return;
+    }
+    if (mode("picking")) return; // the field types the name
     const ctrl = e.ctrlKey && !e.metaKey && !e.altKey;
     const key = e.key.toLowerCase();
     let handled = true;
@@ -347,6 +511,26 @@ if (dlg) {
   });
   closedEl.addEventListener("click", () => setOpen(true));
 
+  // A pill opens the menu; its × removes its dimension, and not the pill under it.
+  pillsEl.addEventListener("click", (e) => {
+    const remove = e.target.closest("[data-remove]");
+    const pill = e.target.closest("[data-pill]");
+    if (!remove && !pill) return;
+    e.preventDefault();
+    filterEvent(remove ? { type: "click", on: "remove", dim: remove.dataset.remove } : { type: "click", on: "pill", dim: pill.dataset.pill });
+  });
+  // The panel leaves the keyboard in the search field, and a click on it goes no further.
+  panelEl.addEventListener("mousedown", (e) => e.preventDefault());
+  panelEl.addEventListener("click", (e) => {
+    const d = e.target.closest("button")?.dataset;
+    if (!d) return;
+    if (d.pick) filterEvent({ type: "click", on: "pick" });
+    else if (d.clear) filterEvent({ type: "click", on: "clear" });
+    else if (d.space) filterEvent({ type: "click", on: "option", dim: "space", value: d.space });
+    else if (d.chipDim) filterEvent({ type: "click", on: "chip", dim: d.chipDim, value: d.chipValue });
+    else if (d.dim) filterEvent({ type: "click", on: "option", dim: d.dim, value: d.value });
+  });
+
   // The open key: opens Recall, or closes it when it already has focus.
   document.addEventListener("keydown", (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "e") return;
@@ -358,7 +542,8 @@ if (dlg) {
     if (r.bottom < 0 || r.top > window.innerHeight) document.getElementById("demo").scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
-  // "Try it" buttons anywhere on the page drive the demo.
+  // "Try it" buttons anywhere on the page drive the demo. Each sets what it
+  // names: a category, a query and All's Filter (none, unless it names one).
   document.querySelectorAll("[data-q]").forEach((b) => {
     if (dlg.contains(b)) return;
     b.addEventListener("click", () => {
@@ -368,6 +553,7 @@ if (dlg) {
       if (b.dataset.sort) state.agentSort = b.dataset.sort;
       else if (state.category === "agents") state.agentSort = "mru";
       state.query = b.dataset.q ?? "";
+      state.filter = { conditions: tryFilter(b.dataset.filter), mode: "none" };
       refresh(true);
       document.getElementById("demo").scrollIntoView({ behavior: "smooth", block: "start" });
       input.focus({ preventScroll: true });

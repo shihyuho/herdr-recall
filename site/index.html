@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>herdr-recall — a recent + fuzzy switcher for Herdr</title>
-  <meta name="description" content="Press ⌘E, then ⏎, and you're back where you were a moment ago. A recent + fuzzy switcher for Herdr's spaces, tabs, panes and agents, searched with fzf's syntax." />
+  <meta name="description" content="Press ⌘E, then ⏎, and you're back where you were a moment ago. A recent + fuzzy switcher for Herdr's spaces, tabs, panes and agents, narrowed by a Filter on status, kind and space, and searched with fzf's syntax." />
   <meta property="og:title" content="herdr-recall" />
   <meta property="og:description" content="Which tab was that agent in again? A recent + fuzzy switcher for Herdr." />
   <meta property="og:type" content="website" />
@@ -68,7 +68,7 @@
         <div class="hero-copy">
           <h1>Which tab was <span class="q">that agent</span> in again?</h1>
           <div class="hero-side">
-            <p class="hero-sub">A recent + fuzzy switcher for <a href="https://herdr.dev/">Herdr</a>. Press <span class="nw"><kbd>⌘E</kbd>,</span> then <span class="nw"><kbd>⏎</kbd>,</span> and you're back where you were a moment ago.</p>
+            <p class="hero-sub">A recent + fuzzy switcher for <a href="https://herdr.dev/">Herdr</a>. Press <span class="nw"><kbd>⌘E</kbd>,</span> then <span class="nw"><kbd>⏎</kbd>,</span> and you're back where you were a moment ago. Or keep only what needs you, one kind, or a few spaces, and search inside that.</p>
             <div class="hero-cta">
               <a class="btn btn-primary" href="#install">Get started</a>
               <a class="btn btn-ghost" href="https://github.com/shihyuho/herdr-recall">GitHub</a>
@@ -97,7 +97,7 @@
         <div class="band-head reveal">
           <p class="eyebrow">How it works</p>
           <h2>Most recent first. Typing narrows, never reshuffles.</h2>
-          <p>One key lists every space, tab, pane and agent you've been in, most recently focused first, and opens on the one you were in just before this one. Each row shows where it lives, its folder, its branch, and whether an agent there needs you.</p>
+          <p>One key lists every space, tab, pane and agent you've been in, most recently focused first, and opens on the one you were in just before this one. Each row shows where it lives, its folder, its branch, and whether an agent there needs you. A Filter narrows the All list by status, kind and space before you type.</p>
         </div>
 
         <div class="rules reveal">
@@ -120,6 +120,13 @@
             <div class="rule-v">
               <p>Rows where every term appears unbroken come first; the rest follow. Both groups keep the list's own order, so rows don't trade places as you type.</p>
               <button class="try" type="button" data-cat="agents" data-q="red">Try <code>red</code></button>
+            </div>
+          </div>
+          <div class="rule">
+            <div class="rule-k">Narrow All before you type</div>
+            <div class="rule-v">
+              <p>On All, <kbd>⌃F</kbd> opens the Filter: one letter keeps only what needs you, one kind, or the space you're in, and <kbd>/</kbd> picks spaces by name. Typing then searches inside it, and it stays until you clear it. The place you came from stays pinned first, so <kbd>⌘E</kbd> <kbd>⏎</kbd> still goes back.</p>
+              <button class="try" type="button" data-cat="all" data-q="" data-filter="status:blocked">Try <code>⌃F n</code></button>
             </div>
           </div>
           <div class="rule">

@@ -2,16 +2,26 @@
 // title and the search box, then an icon rail of the categories beside a
 // table of the rows: name, location, folder, branch and status. On All the
 // name is led by its path (`space › tab › `) and there is no location
-// column. Each column is as wide as what the category lists needs
-// (nav.widths, from lib/columns.js). Dragging the edge left of a head sets
-// that column's width (a double-click on it lets it fit again). A
-// one-line footer under them names the keys.
+// column. A name is followed by a `previous` tag on the row Enter goes
+// back to and a `current` tag where you are. A pinned row (the previous
+// place, kept first though All's Filter leaves it out) has a quieter name
+// and a rule under it. Each column is as wide as what the category lists
+// needs (nav.widths, from lib/columns.js). Dragging the edge left of a head
+// sets that column's width (a double-click on it lets it fit again). A
+// one-line footer under them names the keys. On All, the Filter shows as
+// pills in the search field, and its menu, its space picker, or its
+// expanded view of every condition, over the top of the list.
 //
 // navigator(nav, ctx) draws the dialog from the navigator's state and
 // changes nothing but through nav's own methods:
 //   reads  nav.{category, categories, rows, at, scroll, input, mode, query,
-//               agentSort, widths, resizing, keys, configError, scale}
-//   calls  nav.{switchTo, focusForMode, open,
+//               agentSort, widths, resizing, keys, configError, scale,
+//               filter (All's Filter, see lib/filter.js),
+//               spaces, here (the spaces by name in Herdr's order, and the
+//               id of the one you are in), chips (where the picker's
+//               spaces, or the expanded view's conditions, sit: see
+//               lib/chipflow.js)}
+//   calls  nav.{switchTo, focusForMode, open, filterEvent,
 //               startResize, resizeTo, endResize, listMeasured}
 //   ctx  = { view, loading }  (view: what lib/listview.js's listView returned)
 //
@@ -28,6 +38,12 @@ import {
   CELL_TEXT, HEAD_TEXT, LAYOUT, NAME_GAP, NESTED_INDENT, STATUS_TEXT, headLabel, location, shownColumns,
 } from "./lib/columns.js";
 import { STATUS_WORD } from "./lib/items.js";
+import { keyLabel } from "./lib/config.js";
+import {
+  CLEAR_KEY, HERE, emptyText, expanded, filterFooter, menu, panelFooter, panelHint, picker, pills, placeholder, searchCount,
+} from "./lib/filter.js";
+import { CHIP, chipRows, expandedLeads, PANEL } from "./lib/chipflow.js";
+import { fade } from "./lib/look.js";
 
 // Each category's rail label, header title and rail icon (icons/<icon>.svg).
 const CATEGORY = {
@@ -96,19 +112,41 @@ function titleHits(item, hits) {
   return Array.from({ length: item.excerpt[1] - item.excerpt[0] }, (_, i) => item.excerpt[0] + i);
 }
 
-const KEY_GLYPH = { enter: "⏎", escape: "esc", tab: "⇥", up: "↑", down: "↓", left: "←", right: "→", backspace: "⌫", space: "␣" };
-const MOD_GLYPH = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" };
-/** "shift-tab" → "⇧⇥". */
-export function keyLabel(keystroke) {
-  if (!keystroke) return "";
-  const parts = keystroke.split("-");
-  const key = parts.pop();
-  return parts.map((m) => MOD_GLYPH[m] ?? m).join("") + (KEY_GLYPH[key] ?? (key.length === 1 ? key.toUpperCase() : key));
-}
-
 // ── header ────────────────────────────────────────────────────────────────
 
-function filterChip(t, u, label) {
+/**
+ * The key context the search field sits in while it shows pills and the
+ * query is empty: ⌫ and ← bound under it (`RecallPills > Input`) reach the
+ * Filter, where the field would otherwise take them and delete nothing or
+ * move its cursor nowhere. ← then expands the pills.
+ */
+export const PILLS_CONTEXT = "RecallPills";
+/**
+ * The key contexts the search field sits in while it asks for a space's
+ * name: bindings under `RecallPicking > Input` hand ← → to the picker, where
+ * the field would move its cursor; under `RecallPickingEmpty > Input`, used
+ * while the name is empty, ⌫ too, which then ends picking.
+ */
+export const PICK_CONTEXT = "RecallPicking";
+export const PICK_EMPTY_CONTEXT = "RecallPickingEmpty";
+
+/** The picker shows only on All, while the Filter is picking spaces. */
+const picking = (nav) => nav.category === "all" && nav.filter.mode === "picking";
+
+/** Where the Filter's Space conditions point: the spaces by name in Herdr's order, and the one you are in. */
+const whereOf = (nav) => ({ spaces: nav.spaces ?? [], here: nav.here ?? null });
+
+/**
+ * What the empty search field says (lib/filter.js's placeholder). Herdr
+ * sets an input's placeholder only when the input is made, so the
+ * navigator keeps one input per text (PLACEHOLDERS) and draws the one this
+ * names.
+ */
+export function searchPlaceholder(nav) {
+  return placeholder(nav.filter, nav.category);
+}
+
+function typeChip(t, u, label) {
   return div().px(u(6)).h(u(18)).flex_none().flex().items_center().rounded(u(4)).text_size(u(11)).font_semibold()
     .bg(t[CHIP_COLOR[label] ?? CLUE_COLOR[label] ?? "accent"] ?? t.accent).text_color(t.background)
     .child(label === "." ? "content" : label);
@@ -136,16 +174,57 @@ function escHint(t, u, nav, id, content) {
     .children(content);
 }
 
+/** A click handler that hands the navigator's Filter one click, named by what was clicked. */
+const filterClick = (nav, event, stop = false) => (_e, cx) => {
+  if (stop) cx.stop_propagation();
+  nav.filterEvent({ type: "click", ...event });
+  cx.notify();
+};
+
+/**
+ * One dimension of All's Filter in the search field: its value, or the
+ * dimension and how many, with every value in its tooltip. A click on it
+ * opens the menu; its × removes the dimension, and keeps the click from
+ * reaching the pill under it.
+ */
+function pill(t, u, nav, { dim, text, tip }) {
+  return h_flex().id(`recall-pill-${dim}`).flex_none().h(u(20)).pl(u(7)).pr(u(3)).gap(u(4)).items_center().rounded(u(6))
+    .text_size(u(11.5)).bg(t.selected).text_color(t.foreground).cursor_pointer()
+    .tooltip(tip)
+    .on_click(filterClick(nav, { on: "pill", dim }))
+    .child(div().child(text))
+    .child(h_flex().id(`recall-pill-${dim}-remove`).size(u(14)).justify_center().items_center().rounded(u(4)).text_size(u(12))
+      .text_color(t.dim).cursor_pointer()
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click(filterClick(nav, { on: "remove", dim }, true))
+      .child("×"));
+}
+
+/** The key context the search field sits in, so bindings there can take keys the field would take first; or null. */
+function fieldContext(nav, shown) {
+  if (picking(nav)) return nav.filter.pick.name ? PICK_CONTEXT : PICK_EMPTY_CONTEXT;
+  return shown.length > 0 && !nav.query ? PILLS_CONTEXT : null;
+}
+
 function header(t, u, nav, view) {
   const label = view.label;
-  const count = nav.query.trim() && view.total !== null ? `${view.count}/${view.total}` : String(view.count);
+  // While picking, the field holds a space's name, and the count is the spaces it matches.
+  const count = searchCount(nav.filter, { category: nav.category, query: nav.query, spaces: whereOf(nav).spaces, count: view.count, total: view.total });
+  const shown = pills(nav.filter, nav.category, whereOf(nav));
+  const context = fieldContext(nav, shown);
   const search = h_flex().flex_1().h(u(30)).px(u(10)).gap(u(8)).items_center().rounded(u(8)).border_1()
-    .border_color(nav.mode === "navigation" ? t.border : t.accent).bg(t.background)
+    .border_color(nav.mode === "navigation" && !picking(nav) ? t.border : t.accent).bg(t.background)
+    // The search field takes ⌫ (and ← → while picking) first; in this context a binding hands them to the Filter.
+    .when(Boolean(context), (el) => el.key_context(context))
     .children([
       svg("mods/recall/icons/search.svg").size(u(14)).text_color(t.dim),
-      label ? filterChip(t, u, label) : null,
+      ...shown.map((p) => pill(t, u, nav, p)),
+      // The space being picked, still to come.
+      picking(nav) ? div().flex_none().h(u(20)).px(u(7)).flex().items_center().rounded(u(6)).text_size(u(11.5)).italic()
+        .bg(t.selected).text_color(t.dim).child("in…") : null,
+      label ? typeChip(t, u, label) : null,
       Input.new(nav.input).flex_1().h_full().text_size(u(12.8)).text_color(nav.mode === "navigation" ? t.muted : t.foreground),
-      nav.mode === "navigation" && !nav.query ? div().flex_none().text_size(u(11)).text_color(t.dim).child("/ to filter") : null,
+      nav.mode === "navigation" && !nav.query ? div().flex_none().text_size(u(11)).text_color(t.dim).child("/ to search") : null,
       div().flex_none().text_size(u(11)).text_color(t.dim).child(count),
     ].filter(Boolean));
   return h_flex().h(u(48)).flex_none().px(u(12)).gap(u(12)).items_center().border_b(1).border_color(t.border)
@@ -214,7 +293,33 @@ function columnHead(t, u, nav) {
     .child(div().w(u(LAYOUT.badge)).flex_none());
 }
 
-function row(t, u, nav, { item, hits }, on) {
+/**
+ * A small outlined word after a row's name: `previous` in the accent color
+ * for the row Enter goes back to, `current` in a faint shade of the working
+ * color for where you are, quiet since it is on every row you are in. It is
+ * no part of the room the name column asks for.
+ */
+const TAG_LOOK = {
+  previous: (t) => ({ text: t.accent, border: fade(t.accent, 0.55), bg: null }),
+  current: (t) => ({ text: fade(t.working, 0.75), border: fade(t.working, 0.3), bg: fade(t.working, 0.06) }),
+};
+function tag(t, u, word) {
+  const look = TAG_LOOK[word](t);
+  return div().flex_none().px(u(6)).h(u(16)).flex().items_center().rounded(u(5)).border_1().border_color(look.border)
+    .when(Boolean(look.bg), (el) => el.bg(look.bg))
+    .text_size(u(10.5)).text_color(look.text).child(word);
+}
+
+/**
+ * The rule under the pinned row: a hairline along its bottom edge, inset
+ * from its ends. It is drawn over the row, out of the layout, so the row
+ * keeps the height the virtual list sizes every row at.
+ */
+function pinRule(t, u) {
+  return div().absolute().bottom(0).left(u(LAYOUT.pad)).right(u(LAYOUT.pad)).h(1).bg(t.border);
+}
+
+function row(t, u, nav, { item, hits, previous, pinned }, on) {
   const isClueRow = item.kind === "clue" || item.kind === "hint";
   const cell = (key, text, color) => sized(div(), u, nav, key).truncate().text_size(u(CELL_TEXT)).text_color(color).child(text || "");
   const cells = {
@@ -227,7 +332,12 @@ function row(t, u, nav, { item, hits }, on) {
   // The id is what makes the light follow the pointer: Herdr draws a frame
   // for a hover only on an element it keeps state for, and without one the
   // light waits for the next frame something else asks for.
+  // The pinned row is the previous place, listed though the Filter leaves
+  // it out (listView pins it): its name is quieter, and a rule sets it
+  // apart from the rows the Filter leaves.
+  const nameColor = item.kind === "hint" ? t.dim : pinned ? t.muted : t.foreground;
   return h_flex().id(`recall-row-${item.key}`).h(u(ROW)).mx(u(LAYOUT.margin)).px(u(LAYOUT.pad)).gap(u(LAYOUT.gap)).items_center().rounded(u(6))
+    .when(Boolean(pinned), (el) => el.relative())
     .when(on, (el) => el.bg(t.selection))
     // The row under the pointer lights up, except during a column resize,
     // when the pointer only passes over it. A style, not a handler, so the
@@ -244,8 +354,12 @@ function row(t, u, nav, { item, hits }, on) {
         // All's path, dimmed, right before the name; it starts with the
         // `where` field, so that field's hits light up inside it.
         .when(Boolean(item.crumb), (el) => el.child(highlighted(item.crumb, hits.where, t.dim, t.accent)))
-        .child(highlighted(item.title, titleHits(item, hits), item.kind === "hint" ? t.dim : t.foreground, t.accent)
+        .child(highlighted(item.title, titleHits(item, hits), nameColor, t.accent)
           .when(Boolean(item.current), (d) => d.font_semibold())))
+      // Where you are, and where Enter goes back to (listView flags it);
+      // Clues' rows are clues, not places, and carry neither.
+      .when(!isClueRow && Boolean(item.current), (el) => el.child(tag(t, u, "current")))
+      .when(Boolean(previous), (el) => el.child(tag(t, u, "previous")))
       .when(item.kind === "hint", (el) => el.child(div().flex_none().text_color(t.blocked).child(`(${item.reason})`)))
       // An unnamed tab's panes, in what room is left; it is the `panes`
       // field, so that field's hits light up inside it.
@@ -253,13 +367,14 @@ function row(t, u, nav, { item, hits }, on) {
         .child(highlighted(item.paneList, hits.panes, t.dim, t.accent))))
       .when(Boolean(item.message), (el) => el.child(div().min_w(0).truncate().text_size(u(12)).text_color(t.dim).child(item.message))))
     .children(shownColumns(nav.category).map((key) => cells[key]()))
-    .child(badge(t, item, u(LAYOUT.badge)));
+    .child(badge(t, item, u(LAYOUT.badge)))
+    .when(Boolean(pinned), (el) => el.child(pinRule(t, u)));
 }
 
 function list(t, u, nav, loading) {
   const rows = nav.rows;
   if (!rows.length) {
-    const msg = loading ? "Reading panes…" : nav.query ? "Nothing matches" : "Nothing here yet";
+    const msg = loading ? "Reading panes…" : emptyText(nav.filter, nav.category, nav.query);
     return v_flex().size_full().items_center().justify_center().text_color(t.dim).child(msg);
   }
   // A virtual list, not uniform_list: only it takes the scroll handle that
@@ -279,18 +394,177 @@ function list(t, u, nav, loading) {
     .size_full();
 }
 
+// ── the Filter's menu ───────────────────────────────────────────────────────
+
+/** The menu shows only on All, while the Filter is in it. */
+const menuOpen = (nav) => nav.category === "all" && nav.filter.mode === "menu";
+
+/** A letter in the menu, filled with the accent while its option is applied. */
+function letterCap(t, u, key, on) {
+  return h_flex().min_w(u(16)).h(u(16)).px(u(3)).flex_none().items_center().justify_center().rounded(u(4))
+    .text_size(u(11)).font_semibold().bg(on ? t.accent : t.raised).text_color(on ? t.background : t.foreground)
+    .child(key);
+}
+
+/**
+ * One option, with its own id since it lights up under the pointer. An
+ * applied one looks pressed. A click does what its letter does, and stays
+ * with the menu instead of reaching the row drawn under it.
+ */
+function menuOption(t, u, nav, { id, key, label, pressed, event }) {
+  return h_flex().id(id).flex_none().h(u(22)).pl(u(key ? 4 : 8)).pr(u(8)).gap(u(6)).items_center().rounded(u(6)).border_1()
+    .text_size(u(12)).cursor_pointer()
+    .when(pressed, (el) => el.bg(t.selected).border_color(t.accent).text_color(t.foreground))
+    .when(!pressed, (el) => el.border_color(t.chrome).text_color(t.muted))
+    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .on_click(filterClick(nav, event, true))
+    // A space has no letter of its own.
+    .when(Boolean(key), (el) => el.child(letterCap(t, u, key, pressed)))
+    .child(div().child(label));
+}
+
+/**
+ * A line of the panel under the header: its dimension's name in its box,
+ * then its chips. The menu's chips wrap in what is left (`wraps`); the
+ * picker's and the expanded view's come laid out a line at a time by the
+ * navigator (see chipLines), so they never wrap.
+ */
+function panelLine(t, u, label, chips, { wraps }) {
+  return h_flex().gap(u(PANEL.gap)).py(u(3)).items_start()
+    .child(h_flex().w(u(PANEL.label)).h(u(CHIP.height)).flex_none().items_center().text_size(u(10.5)).font_semibold().text_color(t.dim).child(label))
+    .child(h_flex().flex_1().min_w(0).gap(u(CHIP.gap)).items_center()
+      .when(wraps, (el) => el.flex_wrap())
+      .when(!wraps, (el) => el.overflow_hidden())
+      .children(chips));
+}
+
+/**
+ * The panel under the header, over the top of the list, that the menu and
+ * the picker are drawn in: from the rail's edge to the dialog's, with a
+ * line saying what the keys do under the rest.
+ */
+function panel(t, u, lines, hint) {
+  return v_flex().absolute().top(u(48)).left(u(LAYOUT.rail) + PANEL.border).right(0)
+    .px(u(PANEL.pad)).pt(u(8)).pb(u(10)).bg(t.chrome).border_b(1).border_color(t.border).shadow_lg()
+    // A press on the panel's own background goes no further, either.
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .children(lines)
+    .child(div().mt(u(6)).text_size(u(11)).text_color(t.dim).child(hint));
+}
+
+/** An option's element id: its dimension and value, here by that word. */
+const optionId = ({ dim, value }) => `recall-option-${dim}-${value === HERE ? "here" : value}`;
+
+/**
+ * All's Filter menu: a line per dimension with its options (Space also
+ * offers picking by name), then clear-all when something is applied. It
+ * takes every key while open (the navigator forwards them).
+ */
+function filterMenu(t, u, nav) {
+  const { dims, clear } = menu(nav.filter, whereOf(nav));
+  const lines = dims.map((d) => panelLine(t, u, d.label, [
+    ...d.options.map((o) => menuOption(t, u, nav, {
+      id: optionId(o), key: o.key, label: o.label, pressed: o.pressed, event: { on: "option", dim: o.dim, value: o.value },
+    })),
+    d.pick ? menuOption(t, u, nav, { id: `recall-option-${d.id}-pick`, key: d.pick.key, label: d.pick.label, pressed: false, event: { on: "pick" } }) : null,
+  ].filter(Boolean), { wraps: true }));
+  if (clear) lines.push(panelLine(t, u, "", [menuOption(t, u, nav, { id: "recall-option-clear", key: CLEAR_KEY, label: "clear all", pressed: false, event: { on: "clear" } })], { wraps: true }));
+  return panel(t, u, lines, panelHint(nav.filter, nav.category));
+}
+
+// ── the space picker ────────────────────────────────────────────────────────
+
+/**
+ * One space in the picker, with its own id since it lights up under the
+ * pointer: pressed when applied, framed in the accent when ⏎ would take
+ * it, the letters the name matched lit. A click does to it what ⏎ does
+ * and ends picking, and stays with the picker.
+ */
+function pickChip(t, u, nav, s) {
+  return h_flex().id(`recall-pick-${s.id}`).flex_none().h(u(CHIP.height)).px(u(CHIP.pad)).items_center().rounded(u(6)).border_1()
+    .text_size(u(CHIP.text)).cursor_pointer()
+    .when(s.pressed, (el) => el.bg(t.selected).text_color(t.foreground))
+    .when(!s.pressed, (el) => el.text_color(t.muted))
+    .border_color(s.framed ? t.accent : s.pressed ? t.selected : t.chrome)
+    .hover((x) => x.bg(t.hover).text_color(t.foreground))
+    .on_click(filterClick(nav, { on: "option", dim: "space", value: s.id }, true))
+    .child(highlighted(s.name, s.hits, s.pressed ? t.foreground : t.muted, t.accent));
+}
+
+/**
+ * The spaces the name matches, drawn in the lines the navigator worked out
+ * for them (nav.chips, from lib/chipflow.js), not wrapped by Herdr: so
+ * the lines ↑ ↓ move between are the lines a person sees.
+ */
+function spacePicker(t, u, nav) {
+  const { spaces } = picker(nav.filter, whereOf(nav).spaces);
+  const lines = spaces.length
+    ? chipLines(t, u, nav, spaces.map((s) => pickChip(t, u, nav, s)), (i) => (i === 0 ? "Space" : ""))
+    : [panelLine(t, u, "Space", [div().h(u(CHIP.height)).flex().items_center().text_size(u(12)).text_color(t.dim).child("No space by that name")], { wraps: false })];
+  return panel(t, u, lines, panelHint(nav.filter, nav.category));
+}
+
+/**
+ * The panel's chips by the lines the navigator worked out for them
+ * (nav.chips, from lib/chipflow.js), not wrapped by Herdr: so the lines
+ * ↑ ↓ move between are the lines a person sees. Each line is led by
+ * `leadOf(i)`, i being the index of its first chip.
+ */
+function chipLines(t, u, nav, chips, leadOf) {
+  return chipRows(chips, nav.chips).map(({ first, chips: drawn }) => panelLine(t, u, leadOf(first), drawn, { wraps: false }));
+}
+
+// ── the expanded view ───────────────────────────────────────────────────────
+
+/** The expanded view shows only on All, while the Filter is in it. */
+const expandedOpen = (nav) => nav.category === "all" && nav.filter.mode === "expanded";
+
+/** A chip's element id: its dimension and value, here by that word. */
+const chipId = ({ dim, value }) => `recall-chip-${dim}-${value === HERE ? "here" : value}`;
+
+/**
+ * One applied condition, with its own id since it lights up under the
+ * pointer: pressed, as everything applied is, and framed in the accent
+ * when ⌫ would take it. A click removes it and stays with the view.
+ */
+function conditionChip(t, u, nav, c) {
+  return h_flex().id(chipId(c)).flex_none().h(u(CHIP.height)).px(u(CHIP.pad)).items_center().rounded(u(6)).border_1()
+    .text_size(u(CHIP.text)).cursor_pointer()
+    .bg(t.selected).text_color(t.foreground)
+    .border_color(c.framed ? t.accent : t.selected)
+    .hover((x) => x.bg(t.hover))
+    .on_click(filterClick(nav, { on: "chip", dim: c.dim, value: c.value }, true))
+    .child(div().child(c.label));
+}
+
+/**
+ * Every applied condition as its own chip, a line per dimension (Status,
+ * Kind, Space), each dimension's name leading its first line. It takes
+ * every key but one that types (the navigator forwards them).
+ */
+function expandedView(t, u, nav) {
+  const lines = expanded(nav.filter, whereOf(nav));
+  const leads = expandedLeads(lines);
+  const chips = lines.flatMap((line) => line.chips.map((c) => conditionChip(t, u, nav, c)));
+  return panel(t, u, chipLines(t, u, nav, chips, (i) => leads[i]), panelHint(nav.filter, nav.category));
+}
+
 // ── footer ────────────────────────────────────────────────────────────────
 
 /** The keys worth knowing in this mode: [keys, what they do], the last one drawn at the right. */
 function hints(nav) {
   const first = (a) => keyLabel(nav.keys[a]?.[0]);
+  // While the Filter's panel is open, only its keys.
+  const panelKeys = panelFooter(nav.filter, nav.category, nav.keys);
+  if (panelKeys) return panelKeys;
   const move = `${first("move_up")}${first("move_down")}`;
   const close = [first("dismiss"), nav.query ? "clear" : "close"];
   let out;
-  if (nav.mode === "navigation") out = [[first("select"), "open"], [move, "move"], ["/", "filter"], [first("next_category"), "category"], close];
-  else if (nav.mode === "filtering") out = [[first("select"), "open"], [move, "move"], [first("dismiss"), "done"], [first("force_quit"), "close"]];
+  if (nav.mode === "navigation") out = [[first("select"), "open"], [move, "move"], ["/", "search"], [first("next_category"), "category"], close];
+  else if (nav.mode === "searching") out = [[first("select"), "open"], [move, "move"], [first("dismiss"), "done"], [first("force_quit"), "close"]];
   else out = [[first("select"), "open"], [move, "move"], [first("next_category"), "category"], close];
   const extra = nav.category === "agents" ? [["⌃S", "sort"]] : nav.category === "clues" ? [[".", "buffers"], [PREFIXES, "prefixes"]] : [];
+  extra.push(...filterFooter(nav.filter, { category: nav.category, query: nav.query, navigation: nav.mode === "navigation", keys: nav.keys }));
   return [...out.slice(0, -1), ...extra, out[out.length - 1]];
 }
 
@@ -306,8 +580,9 @@ function footer(t, u, nav) {
   const all = hints(nav);
   const tail = all.pop();
   // The tail is the Esc hint, and takes a click only while it reads "close":
-  // with a query typed it reads "clear", and while filtering it is Ctrl+C's.
-  const tailChip = nav.mode !== "filtering" && tail[1] === "close" ? escChip(tail) : chip(tail);
+  // with a query typed it reads "clear", in the Filter's panel "back" or
+  // "done", and while searching it is Ctrl+C's.
+  const tailChip = nav.mode !== "searching" && tail[1] === "close" ? escChip(tail) : chip(tail);
   return h_flex().h(u(28)).flex_none().px(u(14)).gap(u(14)).items_center().border_t(1).border_color(t.border).bg(t.chrome)
     .text_size(u(11)).overflow_hidden()
     .children([
@@ -323,7 +598,7 @@ function footer(t, u, nav) {
 export function navigator(nav, { view, loading }) {
   const t = theme();
   const u = (px) => px * nav.scale;
-  return v_flex().id("recall-table").size_full()
+  return v_flex().id("recall-table").size_full().relative()
     // A resize follows the pointer anywhere over the dialog, and ends on release or on leaving it.
     .when(Boolean(nav.resizing), (el) => el.cursor_col_resize())
     .on_mouse_move((e, cx) => { if (nav.resizeTo(e.position.x)) cx.notify(); })
@@ -337,5 +612,9 @@ export function navigator(nav, { view, loading }) {
         .on_size_change((size, cx) => { if (nav.listMeasured(size.width)) cx.notify(); })
         .child(columnHead(t, u, nav))
         .child(div().flex_1().min_h(0).pt(u(2)).child(list(t, u, nav, loading)))))
-    .child(footer(t, u, nav));
+    .child(footer(t, u, nav))
+    // Last, so it is drawn over the list.
+    .when(menuOpen(nav), (el) => el.child(filterMenu(t, u, nav)))
+    .when(picking(nav), (el) => el.child(spacePicker(t, u, nav)))
+    .when(expandedOpen(nav), (el) => el.child(expandedView(t, u, nav)));
 }
