@@ -280,9 +280,13 @@ if (dlg) {
   /** The line the panel ends with, saying what its keys do. */
   const hintLine = () => `<div class="fp-hint">${esc(panelHint(state.filter, state.category))}</div>`;
 
-  /** Chips by the lines chipflow.js worked out for them, not wrapped by the browser. */
-  function chipLines(chips, layout, labelOf) {
-    return chipRows(chips, layout).map(({ first, chips: drawn }) => panelLine(labelOf(first), drawn, "laid")).join("");
+  /**
+   * Chips by the lines chipflow.js worked out for them, not wrapped by the
+   * browser. Each line is led by `leadOf(i)`, i being the index of its
+   * first chip.
+   */
+  function chipLines(chips, layout, leadOf) {
+    return chipRows(chips, layout).map(({ first, chips: drawn }) => panelLine(leadOf(first), drawn, "laid")).join("");
   }
 
   /** A menu option: its letter, if it has one, and its name; pressed when applied. */

@@ -423,11 +423,19 @@ function menuOption(t, u, nav, { id, key, label, pressed, event }) {
     .child(div().child(label));
 }
 
-/** A line of the panel under the header: its dimension's name, then its chips, wrapping in what is left. */
-function panelLine(t, u, label, items) {
+/**
+ * A line of the panel under the header: its dimension's name in its box,
+ * then its chips. The menu's chips wrap in what is left (`wraps`); the
+ * picker's and the expanded view's come laid out a line at a time by the
+ * navigator (see chipLines), so they never wrap.
+ */
+function panelLine(t, u, label, chips, { wraps }) {
   return h_flex().gap(u(PANEL.gap)).py(u(3)).items_start()
     .child(h_flex().w(u(PANEL.label)).h(u(CHIP.height)).flex_none().items_center().text_size(u(10.5)).font_semibold().text_color(t.dim).child(label))
-    .child(h_flex().flex_1().min_w(0).flex_wrap().gap(u(6)).items_center().children(items));
+    .child(h_flex().flex_1().min_w(0).gap(u(CHIP.gap)).items_center()
+      .when(wraps, (el) => el.flex_wrap())
+      .when(!wraps, (el) => el.overflow_hidden())
+      .children(chips));
 }
 
 /**
@@ -459,8 +467,8 @@ function filterMenu(t, u, nav) {
       id: optionId(o), key: o.key, label: o.label, pressed: o.pressed, event: { on: "option", dim: o.dim, value: o.value },
     })),
     d.pick ? menuOption(t, u, nav, { id: `recall-option-${d.id}-pick`, key: d.pick.key, label: d.pick.label, pressed: false, event: { on: "pick" } }) : null,
-  ].filter(Boolean)));
-  if (clear) lines.push(panelLine(t, u, "", [menuOption(t, u, nav, { id: "recall-option-clear", key: CLEAR_KEY, label: "clear all", pressed: false, event: { on: "clear" } })]));
+  ].filter(Boolean), { wraps: true }));
+  if (clear) lines.push(panelLine(t, u, "", [menuOption(t, u, nav, { id: "recall-option-clear", key: CLEAR_KEY, label: "clear all", pressed: false, event: { on: "clear" } })], { wraps: true }));
   return panel(t, u, lines, panelHint(nav.filter, nav.category));
 }
 
@@ -492,26 +500,18 @@ function spacePicker(t, u, nav) {
   const { spaces } = picker(nav.filter, whereOf(nav).spaces);
   const lines = spaces.length
     ? chipLines(t, u, nav, spaces.map((s) => pickChip(t, u, nav, s)), (i) => (i === 0 ? "Space" : ""))
-    : [chipLine(t, u, "Space", [div().h(u(CHIP.height)).flex().items_center().text_size(u(12)).text_color(t.dim).child("No space by that name")])];
-  const body = v_flex().py(u(3)).gap(u(CHIP.lineGap)).children(lines);
-  return panel(t, u, [body], panelHint(nav.filter, nav.category));
+    : [panelLine(t, u, "Space", [div().h(u(CHIP.height)).flex().items_center().text_size(u(12)).text_color(t.dim).child("No space by that name")], { wraps: false })];
+  return panel(t, u, lines, panelHint(nav.filter, nav.category));
 }
 
 /**
  * The panel's chips by the lines the navigator worked out for them
  * (nav.chips, from lib/chipflow.js), not wrapped by Herdr: so the lines
  * ↑ ↓ move between are the lines a person sees. Each line is led by
- * `labelOf(line, i)`, the i-th chip being the first on it.
+ * `leadOf(i)`, i being the index of its first chip.
  */
-function chipLines(t, u, nav, chips, labelOf) {
-  return chipRows(chips, nav.chips).map(({ first, chips: drawn }) => chipLine(t, u, labelOf(first), drawn));
-}
-
-/** One line of the panel's laid-out chips, led by `label` in its box. */
-function chipLine(t, u, label, chips) {
-  return h_flex().gap(u(PANEL.gap)).items_center()
-    .child(div().w(u(PANEL.label)).flex_none().text_size(u(10.5)).font_semibold().text_color(t.dim).child(label))
-    .child(h_flex().flex_1().min_w(0).gap(u(CHIP.gap)).items_center().overflow_hidden().children(chips));
+function chipLines(t, u, nav, chips, leadOf) {
+  return chipRows(chips, nav.chips).map(({ first, chips: drawn }) => panelLine(t, u, leadOf(first), drawn, { wraps: false }));
 }
 
 // ── the expanded view ───────────────────────────────────────────────────────
@@ -546,8 +546,7 @@ function expandedView(t, u, nav) {
   const lines = expanded(nav.filter, whereOf(nav));
   const leads = expandedLeads(lines);
   const chips = lines.flatMap((line) => line.chips.map((c) => conditionChip(t, u, nav, c)));
-  const body = v_flex().py(u(3)).gap(u(CHIP.lineGap)).children(chipLines(t, u, nav, chips, (i) => leads[i]));
-  return panel(t, u, [body], panelHint(nav.filter, nav.category));
+  return panel(t, u, chipLines(t, u, nav, chips, (i) => leads[i]), panelHint(nav.filter, nav.category));
 }
 
 // ── footer ────────────────────────────────────────────────────────────────

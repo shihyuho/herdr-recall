@@ -21,7 +21,7 @@ import { expanded, picker } from "./filter.js";
 export const PANEL = { border: 1, pad: 12, label: 54, gap: 6 };
 
 /** A chip in the picker: its name at `text` px, `pad` and a `border` on each side, `height` tall, `gap` between chips and between lines. */
-export const CHIP = { text: 12, pad: 8, border: 1, height: 22, gap: 6, lineGap: 6 };
+export const CHIP = { text: 12, pad: 8, border: 1, height: 22, gap: 6 };
 
 /**
  * Lays chips of the given widths out left to right in lines `room` wide,

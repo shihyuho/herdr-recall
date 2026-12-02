@@ -504,7 +504,7 @@ test("the empty search field says the search is within the Filter while one is a
   assert.equal(placeholder(applied(blocked), "all"), "Type to search these");
   assert.equal(placeholder(picking(blocked), "all"), "Space name");
   assert.equal(placeholder(applied(blocked), "tabs"), "Type to search", "no pills off All");
-  assert.deepEqual(PLACEHOLDERS, ["Type to search", "Type to search these", "Space name"]);
+  assert.deepEqual(PLACEHOLDERS, { plain: "Type to search", filtered: "Type to search these", picking: "Space name" });
 });
 
 test("the search field counts matches over the rows the Filter leaves once something is typed, and while picking matches over spaces", () => {

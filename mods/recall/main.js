@@ -219,7 +219,7 @@ export default class Recall extends View {
     // Herdr sets an input's placeholder only when it is made: one input per
     // text, and the one drawn is the one whose text fits the Filter now,
     // kept conditions included, from the first frame.
-    this.inputs = new Map(PLACEHOLDERS.map((text) => [text, this.newInput(text)]));
+    this.inputs = new Map(Object.values(PLACEHOLDERS).map((text) => [text, this.newInput(text)]));
     this.input = this.inputs.get(searchPlaceholder(this));
     this.focusForMode();
     cx.timer.after(250, () => this.focusForMode());
@@ -466,14 +466,15 @@ export default class Recall extends View {
 
   /**
    * What the Filter steps against: the query, the category, the spaces by
-   * name, where the panel draws its chips, and whether the input is in
-   * vim-style navigation, which has no cursor.
+   * name and where the panel drew its chips, as the last frame drew them
+   * (↑ ↓ follow the lines a person sees), and whether the input is in
+   * vim-style navigation, which has no cursor. Before the first frame there
+   * are no spaces drawn and no chips.
    */
   filterContext() {
-    const list = spaceNames({ spaces: spaces(), worktrees: this.worktrees });
     return {
-      query: this.query, category: this.category, spaces: list,
-      chips: this.layoutChips(list, focused()?.space ?? null), navigation: this.mode === "navigation",
+      query: this.query, category: this.category, spaces: this.spaces ?? [],
+      chips: this.chips ?? [], navigation: this.mode === "navigation",
     };
   }
 
@@ -690,7 +691,8 @@ export default class Recall extends View {
       listWidth: this.listWidth(),
       shown: shownColumns(this.category),
     });
-    // What the Filter's Space conditions point at, for the pills, the menu and the picker.
+    // What the Filter's Space conditions point at, for the pills, the menu and the picker,
+    // and where the panel's chips fall: the Filter's next key steps against this frame's.
     this.spaces = spaceNames(snap);
     this.here = snap.focused?.space ?? null;
     this.chips = this.layoutChips(this.spaces, this.here);

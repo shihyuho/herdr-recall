@@ -372,7 +372,7 @@ export function pills(filter, category, where = NOWHERE) {
 }
 
 /** Every text the empty search field can say: plain, within a Filter, and while picking. */
-export const PLACEHOLDERS = ["Type to search", "Type to search these", "Space name"];
+export const PLACEHOLDERS = { plain: "Type to search", filtered: "Type to search these", picking: "Space name" };
 
 /**
  * What the empty search field says: that the search is within the Filter
@@ -380,8 +380,8 @@ export const PLACEHOLDERS = ["Type to search", "Type to search these", "Space na
  * while picking.
  */
 export function placeholder(filter, category) {
-  if (category === "all" && filter.mode === "picking") return PLACEHOLDERS[2];
-  return PLACEHOLDERS[pills(filter, category).length ? 1 : 0];
+  if (category === "all" && filter.mode === "picking") return PLACEHOLDERS.picking;
+  return pills(filter, category).length ? PLACEHOLDERS.filtered : PLACEHOLDERS.plain;
 }
 
 /**
