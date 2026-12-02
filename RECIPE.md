@@ -19,13 +19,14 @@ This file is the brief: enough to build Recall from an empty folder. The files n
     - the status glyph;
     - the program's icon in a 30px column (the tab icon on All's tab rows; on Clues, a colored clue label instead: `cmd`, `ssh`, `file`, `term`, `port`, `pid`);
     - the name, with matched letters in the accent color and semibold, and the row you are in now semibold. On All the name is led by its path in dim: `space › tab › ` for a pane or agent, `space › ` for a tab, nothing for a space, the tab by its Tab name (`storefront › 1 › zsh`); matched letters light up in the path too. An agent's last message follows in dim 12px. An unnamed tab's row, on Tabs and All, follows its name with its panes' Pane names in Herdr's order, joined by ` · `, in dim 12px (`1  fix cart rounding · zsh`), with matched letters lit as in the name; a named tab's row shows its name alone;
+    - right after the name, before any pane list or last message, a small outlined tag (10.5px, radius 5, 16px high): `previous` on the row Enter goes back to, in the accent color with its outline at 55%; `current` on every row for where you are now, in the working color at 75% with its outline at 30% and a 6% fill, so it stays quiet. `previous` shows only while nothing is typed, on the row the list opens on, and on no row when every row is where you are; `current` shows typed or not, and on All that is the pane or agent, its tab's row and its space's row when they are listed. Clues' rows carry neither;
     - location ("space › tab", the tab by its Tab name) in muted 12px, folder and branch in dim 12px;
     - "needs you" (blocked color) or "finished" (done color) right-aligned in STATUS;
     - a 16px space badge: the space's first letter, white and bold, on the space's color.
   - **Column widths.** LOCATION, FOLDER, BRANCH and STATUS are each as wide as their longest value needs, and the name takes the rest.
     - The longest value is looked for in every row the category lists, whatever is typed, so the columns hold still while typing. Clues has rows only from its search, so there it is the rows found.
     - A column is never narrower than its own head, nor wider than 520px.
-    - A row's name needs its indent, its path and itself, and a clue's reason. An agent's last message and an unnamed tab's pane list don't count: they show in what room is left.
+    - A row's name needs its indent, its path and itself, and a clue's reason. An agent's last message, an unnamed tab's pane list and the `previous` and `current` tags don't count: they show in what room is left.
     - When they can't all fit, the name comes first: it asks for what it needs, at most half the list's width. Then the folder gives way, down to its head, then the location, then the branch. STATUS never gives way to them, so its words stay whole.
     - A folder too long for its column is cut at its start (`…/payments-api/feat/webhook-retry`), since what tells two paths apart is at their end. Every other cell is cut at its end.
     - On a dialog too narrow even for the heads, LOCATION, FOLDER and BRANCH narrow in proportion to leave the name 200px, or what it asked for if that is less.
@@ -141,7 +142,7 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
   - `main.js`: the view and its state;
   - `ui.js`: the drawing, tested by the command below against a stand-in for Herdr's runtime (`tests/herdr-runtime.mjs`);
   - `lib/`: pure functions, tested with `node --test 'tests/*.test.mjs'`:
-    - `listview.js` for what a category shows: its rows with their highlights, the total and the opening selection, All's under its Filter;
+    - `listview.js` for what a category shows: its rows with their highlights, the total, the opening selection and which row is previous, All's under its Filter;
     - `filter.js` for the Filter: which rows its conditions keep, what each key and click does to it (a reducer from a state, `{ conditions, mode }`, and an event to the next state), its pills and its menu;
     - `items.js` for the rows of each category, All's included;
     - `clues.js` and `clue-extract.js` for Clues;
@@ -151,7 +152,7 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
     - `config.js` for `recall.json`;
     - `columns.js` for location text, the room each column needs, how wide the list is and how wide each column is drawn;
     - `textwidth.js` for how wide a text is drawn;
-    - `look.js` for the text scale and the font;
+    - `look.js` for the text scale, the font and the tags' faded colors;
     - `tracker.js` for the tracker's window;
     - `worktrees.js` for worktree grouping;
   - `icons/`: `spaces`, `tabs`, `panes`, `agents`, `all` and `search` SVGs (`search` is Clues' icon and the search field's).
@@ -207,6 +208,7 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
 - `node --test 'tests/*.test.mjs'` passes, and CI's `herdr-app check` passes on every Herdr version in the range.
 - The Herdr version named as walked through by hand (here, in both READMEs and on the site) is the one this list was last walked through on, in the running app.
 - After the first `⌘E`, going from tab A to tab B and pressing `⌘E` opens with A's row selected, and Enter returns to A. Pressing `⌘E` twice closes the dialog.
+- In Spaces, Tabs, Panes, Agents and All, with nothing typed, the selected row's name is followed by `previous` in the accent color and no other row's is; typing hides it and clearing the query brings it back. Every row for where you are reads `current` in a faint yellow, typed or not (on All, the pane or agent, its tab and its space). Clues' rows carry neither, and neither tag moves the columns.
 - With the tracker running, a click on a space still switches to it and the wheel still scrolls a terminal; `windows.json` keeps `recall-tracker` at 2 × 2.
 - `recall.previous-tab` jumps back to the previous tab even when it is in another space.
 - On Agents, a blocked agent reads "needs you" and Ctrl+S cycles Recent, Priority and Grouped.

@@ -22,6 +22,20 @@ export function textScale(fontSize, interfaceSize) {
 }
 
 /**
+ * `color` made see-through, `share` of it opaque (0 to 1), as `#rrggbbaa`,
+ * so a quieter shade of a theme color sits on any background. A color
+ * already see-through keeps that, scaled; one that isn't `#rgb`, `#rrggbb`
+ * or `#rrggbbaa` is returned as it is.
+ */
+export function fade(color, share) {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(color ?? "");
+  if (!m) return color;
+  const hex = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+  const alpha = (hex.length === 8 ? parseInt(hex.slice(6), 16) / 255 : 1) * share;
+  return `#${hex.slice(0, 6)}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`.toLowerCase();
+}
+
+/**
  * The font family to draw in: the one asked for, as this machine spells
  * it (`installed`: its font families), or null for Herdr's interface font
  * when none is asked for or the machine has no such font.

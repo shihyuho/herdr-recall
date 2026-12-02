@@ -29,6 +29,14 @@ test("Clues, nothing typed: each pane's command, latest pane first, no total, th
   assert.equal(view.label, null);
 });
 
+test("Clues, nothing typed: no row is tagged previous, though one is selected", () => {
+  const snap = world();
+  snap.history = mru.record(mru.empty(), { space: "sp1", tab: "tb2", pane: "p2" }, 1);
+  const view = listView("clues", snap, "", { clueData: clueData(worldPaneState()) });
+  assert.ok(view.rows.length > 0);
+  assert.deepEqual(view.rows.filter((r) => r.previous), []);
+});
+
 test("Clues, typed with a clue-type word: its chip, the matching clue and its highlight", () => {
   const view = listView("clues", world(), "cmd nvim", { clueData: clueData(worldPaneState()) });
   assert.equal(view.label, "cmd");
