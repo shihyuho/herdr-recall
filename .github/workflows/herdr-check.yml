@@ -199,9 +199,14 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ON_MAIN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-    # deploy reads it, so main-only is written once.
+      # Named by attempt: a rerun's site would otherwise share a name with
+      # the earlier attempt's, and deploy-pages refuses two of one name.
+      PAGES_ARTIFACT: github-pages-${{ github.run_attempt }}
+    # deploy reads them, so main-only is written once, and a rerun of deploy
+    # alone still gets the name publish uploaded under.
     outputs:
       on_main: ${{ env.ON_MAIN }}
+      pages_artifact: ${{ env.PAGES_ARTIFACT }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -235,6 +240,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         if: env.ON_MAIN == 'true'
         with:
+          name: ${{ env.PAGES_ARTIFACT }}
           path: site
 
   # Main only, never a pull request: a deploy replaces the whole site, so the
@@ -262,3 +268,5 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.publish.outputs.pages_artifact }}
