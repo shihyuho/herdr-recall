@@ -5,33 +5,43 @@
 // A condition is { dim, value }: dim "status" with a Herdr status, dim
 // "kind" with a row's kind, or dim "space" with a space's id or HERE, the
 // space you are in whenever the list is built. A Filter is
-// { conditions, mode, pick? }: the conditions in the order they were
-// added, and the mode its keys are in: "none", "menu" (the menu is open
-// and takes every key) or "picking" (the search field asks for a space's
-// name and the picker takes every key that does not type it). Only
-// picking carries `pick`, { name, at }: the name typed and the index of
-// the framed space among those listed.
+// { conditions, mode, pick?, framed? }: the conditions in the order they
+// were added, and the mode its keys are in: "none", "menu" (the menu is
+// open and takes every key), "picking" (the search field asks for a
+// space's name and the picker takes every key that does not type it) or
+// "expanded" (every condition shows as its own chip, and the view takes
+// every key but one that types). Only picking carries `pick`, { name, at }:
+// the name typed and the index of the framed space among those listed.
+// Only expanded carries `framed`, the condition { dim, value } framed.
 //
-//   filterStep(filter, event, { query, category, spaces, chips }) → { filter, query, taken }
-//     event: { type: "key", key, action }: a keystroke in Herdr's spelling
-//            and the recall.json action it is bound to, either may be null
-//            (a bound action reaches the navigator without its keystroke);
+//   filterStep(filter, event, { query, category, spaces, chips, navigation }) → { filter, query, taken }
+//     event: { type: "key", key, action, text? }: a keystroke in Herdr's
+//            spelling and the recall.json action it is bound to, either
+//            may be null (a bound action reaches the navigator without its
+//            keystroke), and the character it types when Herdr says;
 //            { type: "click", on: "option" | "clear" | "pill" | "remove" |
-//            "pick", dim?, value? }, named by what was clicked (a space in
-//            the picker is an "option" of dim "space"); or
+//            "pick" | "chip", dim?, value? }, named by what was clicked (a
+//            space in the picker is an "option" of dim "space", a condition
+//            in the expanded view a "chip"); or
 //            { type: "name", name }: the space's name as typed so far.
-//     query: the query after the event (⌃U clears it first). Picking sets
-//            it aside untouched, so it is back as it was when picking ends.
+//     query: the query after the event (⌃U clears it first; a key that
+//            types ends the expanded view and is typed into it). Picking
+//            sets it aside untouched, so it is back as it was when picking
+//            ends.
 //     spaces: [{ id, name }] in Herdr's order (items.js spaceNames).
-//     chips: where the picker drew the spaces it lists, [{ line, mid }]
-//            (chipflow.js), for ↑ ↓.
+//     chips: where the panel drew its chips, [{ line, mid }] (chipflow.js):
+//            the spaces the picker lists, or the expanded view's conditions
+//            in the order ← → walk them, for ↑ ↓.
+//     navigation: true in vim-style navigation, where the search field has
+//            no cursor and nothing types.
 //     taken: false when the key is not the Filter's; the navigator then
 //            handles it as it would without a Filter, or, while picking,
 //            leaves it to the field, which types it.
 //   passes(item, conditions, here): whether a row meets them (listview.js).
 //   pills(filter, category, where), menu(filter, where),
-//   picker(filter, spaces): what the drawing shows; `where` is
-//            { spaces, here }, what the Space conditions point at.
+//   picker(filter, spaces), expanded(filter, where): what the drawing
+//            shows; `where` is { spaces, here }, what the Space conditions
+//            point at.
 //   lineMove(chips, at, down): the chip a line below or above, as drawn.
 
 import { tiered } from "./fuzzy.js";
@@ -174,16 +184,96 @@ function usedDims(conditions) {
 /** The conditions without any of one dimension. */
 const without = (conditions, dim) => conditions.filter((c) => c.dim !== dim);
 
+/** The dimensions as the menu and the expanded view list them. */
+const DIMS = ["status", "kind", "space"];
+
+/**
+ * The conditions in the order the expanded view walks them: grouped by
+ * dimension, Status, Kind, Space, each group in the order its conditions
+ * were added.
+ */
+const walkOrder = (conditions) => DIMS.flatMap((dim) => conditions.filter((c) => c.dim === dim));
+
+const sameCondition = (a, b) => a?.dim === b?.dim && a?.value === b?.value;
+
+/** Expanded, the chip at `pos` in walk order framed (the last when past it); with nothing applied, back to the search field. */
+function expandedAt(conditions, pos) {
+  const order = walkOrder(conditions);
+  if (!order.length) return inMode(conditions, "none");
+  const { dim, value } = order[Math.max(0, Math.min(pos, order.length - 1))];
+  return { conditions, mode: "expanded", framed: { dim, value } };
+}
+
+/** What a printable keystroke types, when Herdr does not say: "shift-c" types C, "space" a space. */
+function typedText(key) {
+  const shifted = key.startsWith("shift-");
+  const bare = shifted ? key.slice("shift-".length) : key;
+  const char = bare === "space" ? " " : bare;
+  return shifted ? char.toUpperCase() : char;
+}
+
+/**
+ * Expanded, the view takes every key but one that types: ← → step the
+ * frame through the chips in walk order (→ past the last returns to the
+ * search field), ↑ ↓ move it a line as drawn, ⌫ or Delete removes the
+ * framed chip and ⇧⌫ its line, ⌃F goes to the menu and / to picking, Esc
+ * and ⏎ return to the search field. A key that types returns there too and
+ * is typed into the query; in vim-style navigation, where nothing types,
+ * it returns and is the navigation's own key (`null` here). Any other key
+ * does nothing.
+ */
+function expandedKey(filter, { key, action, text }, { query, chips, navigation }) {
+  const { conditions } = filter;
+  const back = inMode(conditions, "none");
+  if (key === PICK_KEY) return { filter: inMode(conditions, "picking"), query };
+  if (key && isPrintable(key)) return navigation ? null : { filter: back, query: query + (text ?? typedText(key)) };
+  return { filter: expandedMove(filter, { key, action }, chips) ?? back, query };
+}
+
+/** A key that moves the frame, removes chips, or leaves for the menu; null for one that returns to the search field. */
+function expandedMove(filter, { key, action }, chips) {
+  const { conditions } = filter;
+  const order = walkOrder(conditions);
+  const pos = Math.max(0, order.findIndex((c) => sameCondition(c, filter.framed)));
+  if (action === "filter") return inMode(conditions, "menu");
+  if (key === "escape" || key === "enter" || action === "dismiss" || action === "select") return null;
+  if (key === "left") return expandedAt(conditions, Math.max(0, pos - 1));
+  if (key === "right") return pos === order.length - 1 ? inMode(conditions, "none") : expandedAt(conditions, pos + 1);
+  if (key === "down" || key === "up") return expandedAt(conditions, lineMove(chips, pos, key === "down"));
+  // The framed chip, and the frame stays where it was: on the chip that takes its place.
+  if (key === "backspace" || key === "delete" || action === "backspace") {
+    return expandedAt(conditions.filter((c) => !sameCondition(c, order[pos])), pos);
+  }
+  // The framed chip's line, and the frame goes to the line that takes its place.
+  if (key === "shift-backspace" || key === "shift-delete") return withoutLine(filter, order[pos].dim);
+  return filter;
+}
+
+/**
+ * Expanded, without a dimension's line: the frame stays on its chip, or,
+ * when it was on that line, goes to the line that takes its place.
+ */
+function withoutLine(filter, dim) {
+  const left = without(filter.conditions, dim);
+  const order = walkOrder(filter.conditions);
+  if (filter.framed.dim !== dim) return expandedAt(left, walkOrder(left).findIndex((c) => sameCondition(c, filter.framed)));
+  return expandedAt(left, order.findIndex((c) => c.dim === dim));
+}
+
 /**
  * The Filter after one event, and the query after it.
  */
-export function filterStep(filter, event, { query = "", category = "all", spaces = [], chips = [] } = {}) {
+export function filterStep(filter, event, { query = "", category = "all", spaces = [], chips = [], navigation = false } = {}) {
   const taken = (next, q = query) => ({ filter: next, query: q, taken: true });
   if (filter.mode === "menu" && event.type === "key") return taken(menuKey(filter, event.key));
   if (filter.mode === "picking" && event.type === "name") return taken(inMode(filter.conditions, "picking", { name: event.name, at: 0 }));
   if (filter.mode === "picking" && event.type === "key") {
     const next = pickKey(filter, event, spaces, chips);
     return next ? taken(next) : { filter, query, taken: false };
+  }
+  if (filter.mode === "expanded" && event.type === "key") {
+    const next = expandedKey(filter, event, { query, chips, navigation });
+    return next ? taken(next.filter, next.query) : { filter: inMode(filter.conditions, "none"), query, taken: false };
   }
   const onAll = category === "all";
   const { conditions } = filter;
@@ -196,13 +286,20 @@ export function filterStep(filter, event, { query = "", category = "all", spaces
     if (event.action === "backspace" && !query && onAll && conditions.length) {
       return taken({ ...filter, conditions: without(conditions, usedDims(conditions).pop()) });
     }
+    // ← from the start of the search field: an empty query, since Herdr's
+    // field cannot tell a mod where its cursor is; navigation has none.
+    if (event.key === "left" && (navigation || !query) && onAll && conditions.length) {
+      return taken(expandedAt(conditions, Infinity));
+    }
   }
   if (event.type === "click") {
     if (event.on === "option") return taken({ conditions: toggled(conditions, event.dim, event.value), mode: "none" });
     if (event.on === "clear") return taken(emptyFilter());
     if (event.on === "pick") return taken(inMode(conditions, "picking"));
     if (event.on === "pill") return taken(inMode(conditions, "menu"));
+    if (event.on === "remove" && filter.mode === "expanded") return taken(withoutLine(filter, event.dim));
     if (event.on === "remove") return taken(inMode(without(conditions, event.dim), filter.mode, filter.pick));
+    if (event.on === "chip") return taken(inMode(conditions.filter((c) => !sameCondition(c, event)), "none"));
   }
   return { filter, query, taken: false };
 }
@@ -241,6 +338,22 @@ export function pills(filter, category, where = NOWHERE) {
     const one = dim === "space" ? `in ${labels[0]}` : labels[0];
     return { dim, text: labels.length > 1 ? `${DIM_LABEL[dim]} ${labels.length}` : one, tip: labels.join(", ") };
   });
+}
+
+/**
+ * What the expanded view shows: a line per dimension that has a condition,
+ * Status, Kind, Space, each with its conditions as chips in the order they
+ * were added ({ dim, value, label, framed }). Read top to bottom and left to
+ * right, the chips are in the order ← → walk them.
+ */
+export function expanded(filter, where = NOWHERE) {
+  return DIMS.map((dim) => ({
+    dim,
+    label: DIM_LABEL[dim],
+    chips: filter.conditions.filter((c) => c.dim === dim).map(({ value }) => ({
+      dim, value, label: labelOf({ dim, value }, where), framed: sameCondition(filter.framed, { dim, value }),
+    })),
+  })).filter((line) => line.chips.length);
 }
 
 /**

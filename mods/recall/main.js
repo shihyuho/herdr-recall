@@ -29,8 +29,8 @@ import { columnNeeds, dragWidth, drawnListWidth, fitColumns, headWidths, loadKep
 import { DESIGN_TEXT, pickFont, textScale } from "./lib/look.js";
 import { metricsFor } from "./lib/textwidth.js";
 import { isCurrentTracker, trackerWindow } from "./lib/tracker.js";
-import { emptyFilter, filterStep, picker } from "./lib/filter.js";
-import { pickerChips } from "./lib/chipflow.js";
+import { emptyFilter, expanded, filterStep, picker } from "./lib/filter.js";
+import { expandedChips, pickerChips } from "./lib/chipflow.js";
 import { spaceNames } from "./lib/items.js";
 import { navigator, PICK_CONTEXT, PICK_EMPTY_CONTEXT, PILLS_CONTEXT, SEARCH_PLACEHOLDERS, searchPlaceholder } from "./ui.js";
 
@@ -61,7 +61,8 @@ const KEY_ACTIONS = {
 // While picking spaces, ⌫ on an empty name goes the same way.
 const PILL_BACKSPACE = "recall::backspace";
 // ← → while picking spaces: the field would move its cursor instead of the frame.
-const PICK_ARROWS = { left: "recall::pick_left", right: "recall::pick_right" };
+// ← too while the field shows pills and the query is empty: it expands them.
+const FIELD_ARROWS = { left: "recall::left", right: "recall::right" };
 
 function fresh(open) {
   return open && typeof open.at === "number" && Date.now() - open.at < FRESH;
@@ -304,8 +305,9 @@ export default class Recall extends View {
    * context, so they beat the search field's own bindings and Tab focus
    * traversal, which take a key before any on_key_down sees it. Printable
    * keys stay with on_key_down: whether they type or move depends on the
-   * mode. ⌫ is bound only where the search field shows pills and the query
-   * is empty, so everywhere else the field deletes as it always does.
+   * mode. ⌫ and ← are bound only where the search field shows pills and
+   * the query is empty, so everywhere else the field deletes and moves its
+   * cursor as it always does.
    */
   bindKeys(cx) {
     const bindings = [];
@@ -319,9 +321,10 @@ export default class Recall extends View {
       if (isPrintable(keystroke)) continue;
       for (const context of [PILLS_CONTEXT, PICK_EMPTY_CONTEXT]) bindings.push({ keystroke, action: PILL_BACKSPACE, context: `${context} > Input` });
     }
-    for (const [keystroke, action] of Object.entries(PICK_ARROWS)) {
+    for (const [keystroke, action] of Object.entries(FIELD_ARROWS)) {
       for (const context of [PICK_CONTEXT, PICK_EMPTY_CONTEXT]) bindings.push({ keystroke, action, context: `${context} > Input` });
     }
+    bindings.push({ keystroke: "left", action: FIELD_ARROWS.left, context: `${PILLS_CONTEXT} > Input` });
     try {
       cx.bind_keys(bindings);
     } catch {
@@ -336,13 +339,13 @@ export default class Recall extends View {
   }
 
   /**
-   * The keyboard goes to the dialog while the Filter's menu takes every key
-   * and in navigation mode; to the search field while picking spaces, which
-   * types their name, and else.
+   * The keyboard goes to the dialog while the Filter's menu or its expanded
+   * view takes every key and in navigation mode; to the search field while
+   * picking spaces, which types their name, and else.
    */
   focusForMode() {
     const filterMode = this.filter?.mode;
-    if (filterMode === "menu") this.handle?.focus();
+    if (filterMode === "menu" || filterMode === "expanded") this.handle?.focus();
     else if (filterMode === "picking") this.input?.focus();
     else if (this.mode === "navigation") this.handle?.focus();
     else this.input?.focus();
@@ -428,10 +431,15 @@ export default class Recall extends View {
 
   // ── Navigator: the Filter (lib/filter.js decides; this only applies it) ──
 
-  /** Hands a key (its keystroke and bound action, either may be null) to the Filter: true when it took the key. */
-  filterKey(key, action) {
-    const result = filterStep(this.filter, { type: "key", key, action }, this.filterContext());
-    if (result.taken) this.takeFilter(result);
+  /**
+   * Hands a key (its keystroke and bound action, either may be null, and
+   * the character it types, when Herdr says) to the Filter: true when it
+   * took the key. A key it does not take may still have changed its mode
+   * (a key that types ends the expanded view), and then does its own thing.
+   */
+  filterKey(key, action, text = null) {
+    const result = filterStep(this.filter, { type: "key", key, action, text }, this.filterContext());
+    this.takeFilter(result);
     return result.taken;
   }
 
@@ -440,21 +448,35 @@ export default class Recall extends View {
     this.takeFilter(filterStep(this.filter, event, this.filterContext()));
   }
 
-  /** What the Filter steps against: the query, the category, the spaces by name, and where the picker draws them. */
+  /**
+   * What the Filter steps against: the query, the category, the spaces by
+   * name, where the panel draws its chips, and whether the input is in
+   * vim-style navigation, which has no cursor.
+   */
   filterContext() {
     const list = spaceNames({ spaces: spaces(), worktrees: this.worktrees });
-    return { query: this.query, category: this.category, spaces: list, chips: this.layoutPicker(list) };
+    return {
+      query: this.query, category: this.category, spaces: list,
+      chips: this.layoutChips(list, focused()?.space ?? null), navigation: this.mode === "navigation",
+    };
   }
 
   /**
-   * Where the picker draws each space it lists, worked out from the names'
-   * widths and the list's, since Herdr cannot measure text for a mod; the
-   * drawing lays its lines out from this same answer.
+   * Where the panel draws each chip: the spaces the picker lists, or the
+   * conditions the expanded view shows, worked out from their widths and
+   * the list's, since Herdr cannot measure text for a mod; the drawing lays
+   * its lines out from this same answer.
    */
-  layoutPicker(list) {
-    if (this.filter.mode !== "picking") return [];
-    const names = picker(this.filter, list).spaces.map((s) => s.name);
-    return pickerChips(names, this.listWidth(), metricsFor(this.font ?? settings()?.ui_font_family));
+  layoutChips(list, here) {
+    const metrics = metricsFor(this.font ?? settings()?.ui_font_family);
+    if (this.filter.mode === "picking") {
+      return pickerChips(picker(this.filter, list).spaces.map((s) => s.name), this.listWidth(), metrics);
+    }
+    if (this.filter.mode === "expanded") {
+      const lines = expanded(this.filter, { spaces: list, here });
+      return expandedChips(lines.map((line) => line.chips.map((c) => c.label)), this.listWidth(), metrics);
+    }
+    return [];
   }
 
   takeFilter({ filter, query }) {
@@ -464,7 +486,7 @@ export default class Recall extends View {
       this.at = null;
       this.follow = true;
     }
-    if (query !== this.query) this.clearQuery();
+    if (query !== this.query) this.setQuery(query);
     this.syncInput();
     if (filter.mode !== before.mode) this.focusForMode();
   }
@@ -483,9 +505,19 @@ export default class Recall extends View {
   }
 
   clearQuery() {
-    this.input.set_value("");
-    this.query = "";
+    this.setQuery("");
+  }
+
+  /** The query, and the search field holding it with its cursor at the end, where the next key types. */
+  setQuery(query) {
+    this.query = query;
     this.at = null;
+    this.input.set_value(query);
+    try {
+      this.input.set_selected_range({ start: query.length, end: query.length });
+    } catch {
+      // An input that cannot place its cursor keeps it where set_value left it.
+    }
   }
 
   /** Esc: leave the search, then clear the query, then close. */
@@ -503,9 +535,10 @@ export default class Recall extends View {
     const printable = isPrintable(k);
     const action = actionFor(this.keys, k);
 
-    // The Filter first: while its menu is open it takes every key, and while
-    // picking every key but those that type the space's name.
-    if (this.filterKey(k, action)) {}
+    // The Filter first: while its menu is open it takes every key, while
+    // picking every key but those that type the space's name, and while
+    // expanded every key but one that types.
+    if (this.filterKey(k, action, e.key_char ?? null)) {}
     else if (this.filter.mode === "picking") return; // the input types it
     else if (k === "escape") this.backOut();
     else if (this.mode === "searching" && printable) return; // the input types it
@@ -646,7 +679,7 @@ export default class Recall extends View {
     // What the Filter's Space conditions point at, for the pills, the menu and the picker.
     this.spaces = spaceNames(snap);
     this.here = snap.focused?.space ?? null;
-    this.pickChips = this.layoutPicker(this.spaces);
+    this.chips = this.layoutChips(this.spaces, this.here);
 
     // A bound key goes to the Filter first (its menu takes every key), then does its own thing.
     const act = (action, fn = () => {}) => (_e, cx) => { if (!this.filterKey(null, action)) fn(); cx.notify(); };
@@ -666,8 +699,8 @@ export default class Recall extends View {
       .on_action(KEY_ACTIONS.filter, act("filter"))
       .on_action(KEY_ACTIONS.clear, act("clear"))
       .on_action(PILL_BACKSPACE, act("backspace"))
-      .on_action(PICK_ARROWS.left, (_e, cx) => { this.filterKey("left", null); cx.notify(); })
-      .on_action(PICK_ARROWS.right, (_e, cx) => { this.filterKey("right", null); cx.notify(); })
+      .on_action(FIELD_ARROWS.left, (_e, cx) => { this.filterKey("left", null); cx.notify(); })
+      .on_action(FIELD_ARROWS.right, (_e, cx) => { this.filterKey("right", null); cx.notify(); })
       .on_key_down((e, cx) => this.onKey(e, cx))
       .child(navigator(this, { view, loading }));
   }

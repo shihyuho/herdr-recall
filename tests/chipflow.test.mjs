@@ -4,7 +4,7 @@
 // which is what moving the frame a line up or down needs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { flowChips, pickerChips } from "../mods/recall/lib/chipflow.js";
+import { expandedChips, flowChips, pickerChips } from "../mods/recall/lib/chipflow.js";
 import { metricsFor } from "../mods/recall/lib/textwidth.js";
 
 test("chips fill a line left to right, gap between them, and one that does not fit starts the next line at the left", () => {
@@ -33,4 +33,13 @@ test("the picker wraps space names where their drawn width says, in the menu's w
   assert.deepEqual(pickerChips(names, 283, geist).map((c) => c.line), [0, 0, 0, 1]);
   assert.deepEqual(pickerChips(names, 282, geist).map((c) => c.line), [0, 0, 1, 1]);
   assert.deepEqual(pickerChips(names, 283, geist).map((c) => c.mid), [31, 99, 167, 31]);
+});
+
+test("the expanded view starts each dimension on a line of its own and wraps within it, numbering the lines down the whole view", () => {
+  // The same 62px chips in the same 198px room: three to a line.
+  const geist = metricsFor(null);
+  const chips = expandedChips([["mmmm", "mmmm"], ["mmmm", "mmmm", "mmmm", "mmmm"], ["mmmm"]], 283, geist);
+  assert.deepEqual(chips.map((c) => c.line), [0, 0, 1, 1, 1, 2, 3]);
+  assert.deepEqual(chips.map((c) => c.mid), [31, 99, 31, 99, 167, 31, 31]);
+  assert.deepEqual(expandedChips([], 283, geist), []);
 });

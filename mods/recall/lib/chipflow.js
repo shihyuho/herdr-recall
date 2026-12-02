@@ -1,5 +1,5 @@
-// How chips wrap in the Filter's panel under the header (the menu, the
-// space picker). Herdr gives a mod no way to measure what it drew, so the
+// How chips wrap in the Filter's panel under the header (the space picker,
+// the expanded view). Herdr gives a mod no way to measure what it drew, so the
 // wrapping is worked out here from each chip's estimated width
 // (textwidth.js) and the panel's known width, and the drawing lays its
 // lines out from the same answer: what is drawn and what ↑ ↓ move between
@@ -55,4 +55,21 @@ export function panelRoom(listWidth) {
 /** Where the picker draws each of these space names, in a list `listWidth` wide. */
 export function pickerChips(names, listWidth, metrics) {
   return flowChips(names.map((name) => pickChipWidth(name, metrics)), panelRoom(listWidth), CHIP.gap);
+}
+
+/**
+ * Where the expanded view draws each condition, in a list `listWidth`
+ * wide: `groups` holds each dimension's chip labels, a dimension to a group.
+ * Each dimension starts a line of its own and wraps within it; the chips
+ * come back in one list, in the groups' order, their lines numbered down
+ * the whole view. Its chips are drawn as the picker's are.
+ */
+export function expandedChips(groups, listWidth, metrics) {
+  const out = [];
+  for (const labels of groups) {
+    const below = out.length ? out[out.length - 1].line + 1 : 0;
+    const flowed = flowChips(labels.map((label) => pickChipWidth(label, metrics)), panelRoom(listWidth), CHIP.gap);
+    out.push(...flowed.map((chip) => ({ ...chip, line: chip.line + below })));
+  }
+  return out;
 }

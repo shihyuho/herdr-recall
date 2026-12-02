@@ -10,8 +10,8 @@
 // (nav.widths, from lib/columns.js). Dragging the edge left of a head sets
 // that column's width (a double-click on it lets it fit again). A
 // one-line footer under them names the keys. On All, the Filter shows as
-// pills in the search field, and its menu, or its space picker, over the
-// top of the list.
+// pills in the search field, and its menu, its space picker, or its
+// expanded view of every condition, over the top of the list.
 //
 // navigator(nav, ctx) draws the dialog from the navigator's state and
 // changes nothing but through nav's own methods:
@@ -19,8 +19,9 @@
 //               agentSort, widths, resizing, keys, configError, scale,
 //               filter (All's Filter, see lib/filter.js),
 //               spaces, here (the spaces by name in Herdr's order, and the
-//               id of the one you are in), pickChips (where the picker's
-//               spaces sit, see lib/chipflow.js)}
+//               id of the one you are in), chips (where the picker's
+//               spaces, or the expanded view's conditions, sit: see
+//               lib/chipflow.js)}
 //   calls  nav.{switchTo, focusForMode, open, filterEvent,
 //               startResize, resizeTo, endResize, listMeasured}
 //   ctx  = { view, loading }  (view: what lib/listview.js's listView returned)
@@ -38,7 +39,7 @@ import {
   CELL_TEXT, HEAD_TEXT, LAYOUT, NAME_GAP, NESTED_INDENT, STATUS_TEXT, headLabel, location, shownColumns,
 } from "./lib/columns.js";
 import { STATUS_WORD } from "./lib/items.js";
-import { CLEAR_KEY, HERE, menu, picker, pills } from "./lib/filter.js";
+import { CLEAR_KEY, HERE, expanded, menu, picker, pills } from "./lib/filter.js";
 import { CHIP, PANEL } from "./lib/chipflow.js";
 import { fade } from "./lib/look.js";
 
@@ -123,8 +124,9 @@ export function keyLabel(keystroke) {
 
 /**
  * The key context the search field sits in while it shows pills and the
- * query is empty: ⌫ bound under it (`RecallPills > Input`) reaches the
- * Filter, where the field would otherwise take it and delete nothing.
+ * query is empty: ⌫ and ← bound under it (`RecallPills > Input`) reach the
+ * Filter, where the field would otherwise take them and delete nothing or
+ * move its cursor nowhere. ← then expands the pills.
  */
 export const PILLS_CONTEXT = "RecallPills";
 /**
@@ -499,24 +501,70 @@ function pickChip(t, u, nav, s) {
 
 /**
  * The spaces the name matches, drawn in the lines the navigator worked out
- * for them (nav.pickChips, from lib/chipflow.js), not wrapped by Herdr: so
+ * for them (nav.chips, from lib/chipflow.js), not wrapped by Herdr: so
  * the lines ↑ ↓ move between are the lines a person sees.
  */
 function spacePicker(t, u, nav) {
   const { spaces } = picker(nav.filter, whereOf(nav).spaces);
-  const byLine = [];
-  spaces.forEach((s, i) => {
-    const line = nav.pickChips?.[i]?.line ?? 0;
-    (byLine[line] ??= []).push(pickChip(t, u, nav, s));
-  });
-  const line = (label, chips) => h_flex().gap(u(PANEL.gap)).items_center()
-    .child(div().w(u(PANEL.label)).flex_none().text_size(u(10.5)).font_semibold().text_color(t.dim).child(label))
-    .child(h_flex().flex_1().min_w(0).gap(u(CHIP.gap)).items_center().overflow_hidden().children(chips));
-  const lines = byLine.filter(Boolean).map((chips, i) => line(i === 0 ? "Space" : "", chips));
-  const body = lines.length
-    ? v_flex().py(u(3)).gap(u(CHIP.lineGap)).children(lines)
-    : line("Space", [div().h(u(CHIP.height)).flex().items_center().text_size(u(12)).text_color(t.dim).child("No space by that name")]);
+  const none = [div().h(u(CHIP.height)).flex().items_center().text_size(u(12)).text_color(t.dim).child("No space by that name")];
+  const lines = spaces.length
+    ? chipLines(t, u, nav, spaces.map((s) => pickChip(t, u, nav, s)), (i) => (i === 0 ? "Space" : ""))
+    : chipLines(t, u, { chips: [] }, none, () => "Space");
+  const body = v_flex().py(u(3)).gap(u(CHIP.lineGap)).children(lines);
   return panel(t, u, [body], "Type part of a name · ⏎ applies the framed space and frames the next · ← → ↑ ↓ move · Esc goes back to your search");
+}
+
+/**
+ * The panel's chips by the lines the navigator worked out for them
+ * (nav.chips, from lib/chipflow.js), not wrapped by Herdr: so the lines
+ * ↑ ↓ move between are the lines a person sees. Each line is led by
+ * `labelOf(line, i)`, the i-th chip being the first on it.
+ */
+function chipLines(t, u, nav, chips, labelOf) {
+  const byLine = [];
+  chips.forEach((chip, i) => {
+    const line = nav.chips?.[i]?.line ?? 0;
+    (byLine[line] ??= { first: i, chips: [] }).chips.push(chip);
+  });
+  return byLine.filter(Boolean).map(({ first, chips: drawn }) => h_flex().gap(u(PANEL.gap)).items_center()
+    .child(div().w(u(PANEL.label)).flex_none().text_size(u(10.5)).font_semibold().text_color(t.dim).child(labelOf(first)))
+    .child(h_flex().flex_1().min_w(0).gap(u(CHIP.gap)).items_center().overflow_hidden().children(drawn)));
+}
+
+// ── the expanded view ───────────────────────────────────────────────────────
+
+/** The expanded view shows only on All, while the Filter is in it. */
+const expandedOpen = (nav) => nav.category === "all" && nav.filter.mode === "expanded";
+
+/** A chip's element id: its dimension and value, here by that word. */
+const chipId = ({ dim, value }) => `recall-chip-${dim}-${value === HERE ? "here" : value}`;
+
+/**
+ * One applied condition, with its own id since it lights up under the
+ * pointer: pressed, as everything applied is, and framed in the accent
+ * when ⌫ would take it. A click removes it and stays with the view.
+ */
+function conditionChip(t, u, nav, c) {
+  return h_flex().id(chipId(c)).flex_none().h(u(CHIP.height)).px(u(CHIP.pad)).items_center().rounded(u(6)).border_1()
+    .text_size(u(CHIP.text)).cursor_pointer()
+    .bg(t.selected).text_color(t.foreground)
+    .border_color(c.framed ? t.accent : t.selected)
+    .hover((x) => x.bg(t.hover))
+    .on_click(filterClick(nav, { on: "chip", dim: c.dim, value: c.value }, true))
+    .child(div().child(c.label));
+}
+
+/**
+ * Every applied condition as its own chip, a line per dimension (Status,
+ * Kind, Space), each dimension's name leading its first line. It takes
+ * every key but one that types (the navigator forwards them).
+ */
+function expandedView(t, u, nav) {
+  const lines = expanded(nav.filter, whereOf(nav));
+  const chips = lines.flatMap((line) => line.chips.map((c) => ({ ...c, lineLabel: line.label })));
+  const body = v_flex().py(u(3)).gap(u(CHIP.lineGap)).children(chipLines(t, u, nav, chips.map((c) => conditionChip(t, u, nav, c)),
+    (i) => (i === 0 || chips[i - 1].dim !== chips[i].dim ? chips[i].lineLabel : "")));
+  return panel(t, u, [body], "← → ↑ ↓ move · ⌫ removes the framed one · ⇧⌫ removes its line · ⌃F adds · / picks spaces · → past the last, Esc or typing goes back to your search");
 }
 
 // ── footer ────────────────────────────────────────────────────────────────
@@ -529,6 +577,9 @@ function hints(nav) {
     return [["a–z", "apply"], ["⇧a–z", "apply, stay"], ["/", "space by name"], ...clear, [first("dismiss"), "back"]];
   }
   if (picking(nav)) return [["type", "space name"], ["←→↑↓", "move"], [first("select"), "apply, next"], [first("dismiss"), "done"]];
+  if (expandedOpen(nav)) {
+    return [["←→↑↓", "move"], [first("backspace"), "remove"], [`⇧${first("backspace")}`, "remove line"], [first("filter"), "add"], ["/", "space by name"], [first("dismiss"), "back"]];
+  }
   const move = `${first("move_up")}${first("move_down")}`;
   const close = [first("dismiss"), nav.query ? "clear" : "close"];
   let out;
@@ -538,7 +589,10 @@ function hints(nav) {
   const extra = nav.category === "agents" ? [["⌃S", "sort"]] : nav.category === "clues" ? [[".", "buffers"], [PREFIXES, "prefixes"]] : [];
   if (nav.category === "all") {
     extra.push([first("filter"), "filter"]);
-    if (pills(nav.filter, nav.category).length && !nav.query) extra.push([first("backspace"), "remove"], [first("clear"), "clear all"]);
+    const applied = pills(nav.filter, nav.category).length > 0;
+    // ← expands from the start of the search field: an empty query, or anywhere in navigation, which has no cursor.
+    if (applied && (!nav.query || nav.mode === "navigation")) extra.push(["←", "edit"]);
+    if (applied && !nav.query) extra.push([first("backspace"), "remove"], [first("clear"), "clear all"]);
   }
   return [...out.slice(0, -1), ...extra, out[out.length - 1]];
 }
@@ -557,7 +611,7 @@ function footer(t, u, nav) {
   // The tail is the Esc hint, and takes a click only while it reads "close":
   // with a query typed it reads "clear", in the menu "back", and while
   // searching it is Ctrl+C's.
-  const tailChip = nav.mode !== "searching" && !menuOpen(nav) && !picking(nav) && tail[1] === "close" ? escChip(tail) : chip(tail);
+  const tailChip = nav.mode !== "searching" && !menuOpen(nav) && !picking(nav) && !expandedOpen(nav) && tail[1] === "close" ? escChip(tail) : chip(tail);
   return h_flex().h(u(28)).flex_none().px(u(14)).gap(u(14)).items_center().border_t(1).border_color(t.border).bg(t.chrome)
     .text_size(u(11)).overflow_hidden()
     .children([
@@ -590,5 +644,6 @@ export function navigator(nav, { view, loading }) {
     .child(footer(t, u, nav))
     // Last, so it is drawn over the list.
     .when(menuOpen(nav), (el) => el.child(filterMenu(t, u, nav)))
-    .when(picking(nav), (el) => el.child(spacePicker(t, u, nav)));
+    .when(picking(nav), (el) => el.child(spacePicker(t, u, nav)))
+    .when(expandedOpen(nav), (el) => el.child(expandedView(t, u, nav)));
 }

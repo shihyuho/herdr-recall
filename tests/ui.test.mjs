@@ -7,8 +7,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CATEGORY_IDS, DEFAULT_KEYS } from "../mods/recall/lib/config.js";
-import { emptyFilter, filterStep, HERE, picker } from "../mods/recall/lib/filter.js";
-import { pickerChips } from "../mods/recall/lib/chipflow.js";
+import { emptyFilter, expanded, filterStep, HERE, picker } from "../mods/recall/lib/filter.js";
+import { expandedChips, pickerChips } from "../mods/recall/lib/chipflow.js";
 import { spaceNames } from "../mods/recall/lib/items.js";
 import { listView } from "../mods/recall/lib/listview.js";
 import { metricsFor } from "../mods/recall/lib/textwidth.js";
@@ -240,16 +240,21 @@ const agentKind = { dim: "kind", value: "agent" };
  * steps its Filter as the real one does, so a click's effect can be read
  * back from `nav.filter`.
  */
-function filtered({ conditions = [], mode = "none", query = "", category = "all", snap = town(), pick, listWidth = 700, ...state } = {}) {
+function filtered({ conditions = [], mode = "none", input = "type", query = "", category = "all", snap = town(), pick, framed, listWidth = 700, ...state } = {}) {
   const spaces = spaceNames(snap);
-  const filter = mode === "picking" ? { conditions, mode, pick: pick ?? { name: "", at: 0 } } : { conditions, mode };
+  const filter = mode === "picking" ? { conditions, mode, pick: pick ?? { name: "", at: 0 } }
+    : mode === "expanded" ? { conditions, mode, framed: framed ?? conditions[conditions.length - 1] }
+      : { conditions, mode };
+  const where = { spaces, here: snap.focused.space };
+  // Where the panel's chips sit, as the navigator works it out for a list this wide.
+  const chips = mode === "picking" ? pickerChips(picker(filter, spaces).spaces.map((s) => s.name), listWidth, metricsFor(null))
+    : mode === "expanded" ? expandedChips(expanded(filter, where).map((l) => l.chips.map((c) => c.label)), listWidth, metricsFor(null))
+      : [];
   const nav = {
-    category, categories: CATEGORY_IDS, at: 0, scroll: {}, input: {}, mode: "type", agentSort: "mru",
+    category, categories: CATEGORY_IDS, at: 0, scroll: {}, input: {}, mode: input, agentSort: "mru",
     widths: { name: 200, location: 120, folder: 160, branch: 80, status: 60 },
     resizing: null, keys: DEFAULT_KEYS, configError: null, scale: 1, query,
-    filter, spaces, here: snap.focused.space,
-    // Where the picker's spaces sit, as the navigator works it out for a list this wide.
-    pickChips: mode === "picking" ? pickerChips(picker(filter, spaces).spaces.map((s) => s.name), listWidth, metricsFor(null)) : [],
+    filter, spaces, here: snap.focused.space, chips,
     filterEvent(event) { this.filter = filterStep(this.filter, event, { query: this.query, category: this.category, spaces }).filter; },
     ...state,
   };
@@ -473,7 +478,7 @@ function footerChips(drawn) {
 test("the footer's key chips follow the mode: ⌃F filter on All, ⌫ and ⌃U once something is applied, the menu's own keys while it is open", () => {
   const labels = (state) => footerChips(filtered(state).drawn).map(([keys, label]) => `${keys} ${label}`);
   assert.deepEqual(labels(), ["⏎ open", "↑↓ move", "⇥ category", "⌃F filter", "esc close"]);
-  assert.deepEqual(labels({ conditions: [blocked] }), ["⏎ open", "↑↓ move", "⇥ category", "⌃F filter", "⌫ remove", "⌃U clear all", "esc close"]);
+  assert.deepEqual(labels({ conditions: [blocked] }), ["⏎ open", "↑↓ move", "⇥ category", "⌃F filter", "← edit", "⌫ remove", "⌃U clear all", "esc close"]);
   assert.deepEqual(labels({ conditions: [blocked], query: "cart" }), ["⏎ open", "↑↓ move", "⇥ category", "⌃F filter", "esc clear"]);
   assert.deepEqual(labels({ conditions: [blocked], mode: "menu" }), ["a–z apply", "⇧a–z apply, stay", "/ space by name", "x clear all", "esc back"]);
   assert.deepEqual(labels({ mode: "menu" }), ["a–z apply", "⇧a–z apply, stay", "/ space by name", "esc back"]);
@@ -505,6 +510,67 @@ test("with pills and an empty query the search field sits in the key context tha
 test("no pills show on a category other than All, whatever All's Filter holds", () => {
   const { drawn } = filtered({ conditions: [agentKind, blocked], category: "tabs" });
   assert.deepEqual(byId(drawn, /^recall-pill-/), []);
+});
+
+// ── Expanded (#51): every condition as its own chip, to walk and delete ──
+
+const chipsOf = (drawn) => byId(drawn, /^recall-chip-/);
+
+test("expanded, the panel shows a line per dimension, Status, Kind, Space, each condition a chip with its own id, the framed one in the accent", () => {
+  assert.deepEqual(chipsOf(filtered({ conditions: [blocked, agentKind] }).drawn), [], "only while expanded");
+  const { drawn } = filtered({ mode: "expanded", conditions: [inSpace("sp-docs"), agentKind, blocked, inSpace(HERE), done], framed: blocked });
+  assert.deepEqual(chipsOf(drawn).map((el) => [el.styles.id, said(el), el.styles.border_color]), [
+    ["recall-chip-status-blocked", "needs you", "accent"], ["recall-chip-status-done", "finished", "selected"],
+    ["recall-chip-kind-agent", "agent", "selected"],
+    ["recall-chip-space-sp-docs", "docs", "selected"], ["recall-chip-space-here", "here (storefront)", "selected"],
+  ]);
+  const labels = drawn.filter((el) => ["Status", "Kind", "Space"].includes(strings(el)));
+  assert.deepEqual(labels.map(strings), ["Status", "Kind", "Space"]);
+  for (const el of chipsOf(drawn)) {
+    assert.equal(el.styles.cursor_pointer, true, el.styles.id);
+    assert.ok(el.hover.bg, el.styles.id);
+  }
+});
+
+test("expanded, the chips are drawn in the lines the navigator worked out, each dimension from a line of its own, so ↑ ↓ move between the lines a person sees", () => {
+  const four = [blocked, done, { dim: "status", value: "working" }, { dim: "status", value: "idle" }, agentKind];
+  const perLine = (listWidth) => filtered({ mode: "expanded", conditions: four, listWidth }).drawn
+    .map((el) => el.children.map((c) => drawnElements(c)[0]).filter((c) => /^recall-chip-/.test(c?.styles.id ?? "")))
+    .filter((chips) => chips.length)
+    .map((chips) => chips.map(said));
+  assert.deepEqual(perLine(700), [["needs you", "finished", "working", "idle"], ["agent"]]);
+  // At 283px a line holds 198px: needs you (77px) and finished (64px) take
+  // 147px with their gap, so working (65px) starts the next line, with idle (40px).
+  assert.deepEqual(perLine(283), [["needs you", "finished"], ["working", "idle"], ["agent"]]);
+});
+
+test("expanded, a click on a chip removes its condition and returns to the search field, and goes no further", () => {
+  const { drawn, nav } = filtered({ mode: "expanded", conditions: [blocked, agentKind, done] });
+  assert.equal(pressClick(byId(drawn, /^recall-chip-status-done$/)[0]).stopped, 1);
+  assert.deepEqual(nav.filter, { conditions: [blocked, agentKind], mode: "none" });
+});
+
+test("expanded, the search field's pills stay collapsed", () => {
+  const pillsOf = (state) => byId(filtered(state).drawn, /^recall-pill-[a-z]+$/).map((el) => said(el).replace("×", ""));
+  const conditions = [agentKind, blocked, done, inSpace("sp-docs"), inSpace(HERE)];
+  assert.deepEqual(pillsOf({ mode: "expanded", conditions }), ["agent", "Status 2", "Space 2"]);
+  assert.deepEqual(pillsOf({ mode: "expanded", conditions }), pillsOf({ conditions }));
+});
+
+test("expanded, the footer names the view's keys, and Esc is a plain chip that does not close the dialog", () => {
+  const { drawn } = filtered({ mode: "expanded", conditions: [blocked] });
+  assert.deepEqual(footerChips(drawn).map(([keys, label]) => `${keys} ${label}`), [
+    "←→↑↓ move", "⌫ remove", "⇧⌫ remove line", "⌃F add", "/ space by name", "esc back",
+  ]);
+  assert.deepEqual(byId(drawn, /^recall-esc-footer$/), []);
+});
+
+test("with pills and nothing typed, the footer offers ← to edit them; with a query typed it does not, in the default input", () => {
+  const labels = (state) => footerChips(filtered(state).drawn).map(([keys, label]) => `${keys} ${label}`);
+  assert.ok(labels({ conditions: [blocked] }).includes("← edit"));
+  assert.ok(!labels({ conditions: [blocked], query: "cart" }).includes("← edit"));
+  assert.ok(labels({ conditions: [blocked], query: "cart", input: "navigation" }).includes("← edit"), "navigation has no cursor");
+  assert.ok(!labels({}).includes("← edit"));
 });
 
 // ── the pinned row (#53): the previous place, kept first though the Filter leaves it out ──

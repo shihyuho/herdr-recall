@@ -1,10 +1,11 @@
 // Contract: what each key and click does to All's Filter, and what the
 // search field shows of it. A Filter is { conditions, mode }: the
 // conditions in the order they were added, and the mode the keys are in
-// ("none", or "menu" while the menu is open).
+// ("none", "menu" while the menu is open, "picking" while picking spaces,
+// or "expanded" while every condition shows as its own chip).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyFilter, filterStep, HERE, menu, picker, pills } from "../mods/recall/lib/filter.js";
+import { emptyFilter, expanded, filterStep, HERE, menu, picker, pills } from "../mods/recall/lib/filter.js";
 
 /** The bound action a key stands for, as the navigator reads recall.json's defaults. */
 const ACTION = { "ctrl-f": "filter", "ctrl-u": "clear", backspace: "backspace", escape: "dismiss", tab: "next_category", enter: "select" };
@@ -301,4 +302,155 @@ test("the menu's Space line offers h for here, shows every applied space as pres
 
 test("a click on an applied space in the menu removes it and closes the menu", () => {
   assert.deepEqual(click({ conditions: [inSpace("sp-docs"), blocked], mode: "menu" }, "option", inSpace("sp-docs")).filter, applied(blocked));
+});
+
+// ── Expanded (#51): every condition as its own chip, to walk and delete ──
+
+const working = { dim: "status", value: "working" };
+const paneKind = { dim: "kind", value: "pane" };
+const docs = inSpace("sp-docs");
+const where = { spaces: SPACES, here: "sp-web" };
+
+/**
+ * Presses keys in turn as `pick` does, in the default input unless
+ * `navigation` (vim-style navigation mode, where the field has no cursor).
+ */
+function walk(keys, { filter = emptyFilter(), query = "", chips = [], navigation = false } = {}) {
+  let taken;
+  for (const key of keys) {
+    const event = typeof key === "string" ? { type: "key", key, action: ACTION[key] ?? null } : key;
+    ({ filter, query, taken } = filterStep(filter, event, { query, category: "all", spaces: SPACES, chips, navigation }));
+  }
+  return { filter, query, taken };
+}
+/** The expanded view as the person sees it: a line per dimension, `[ ]` around the framed chip. */
+function lines(filter) {
+  return expanded(filter, where).map((l) => `${l.label}: ${l.chips.map((c) => (c.framed ? `[${c.label}]` : c.label)).join(" ")}`);
+}
+
+test("← on an empty query expands every condition as its own chip, a line per dimension in the order Status, Kind, Space, the last chip framed", () => {
+  const { filter, taken } = walk(["left"], { filter: applied(docs, agentKind, blocked, here, done) });
+  assert.equal(taken, true);
+  assert.equal(filter.mode, "expanded");
+  assert.deepEqual(lines(filter), ["Status: needs you finished", "Kind: agent", "Space: docs [here (storefront)]"]);
+});
+
+test("← with a query typed is the field's, which moves its cursor; with nothing applied or on another category it is not the Filter's either", () => {
+  assert.deepEqual(walk(["left"], { filter: applied(blocked), query: "cart" }), { filter: applied(blocked), query: "cart", taken: false });
+  assert.deepEqual(walk(["left"]), { filter: applied(), query: "", taken: false });
+  const other = filterStep(applied(blocked), { type: "key", key: "left", action: null }, { category: "tabs" });
+  assert.deepEqual(other, { filter: applied(blocked), query: "", taken: false });
+});
+
+test("in vim-style navigation there is no cursor: ← expands whenever a Filter is applied, a query typed or not", () => {
+  const { filter, query, taken } = walk(["left"], { filter: applied(blocked, agentKind), query: "cart", navigation: true });
+  assert.equal(taken, true);
+  assert.equal(query, "cart");
+  assert.deepEqual(lines(filter), ["Status: needs you", "Kind: [agent]"]);
+  assert.equal(walk(["left"], { navigation: true }).taken, false, "nothing applied");
+});
+
+/** Three conditions, shown Status: needs you finished / Kind: agent. */
+const three = applied(agentKind, blocked, done);
+
+test("expanded, ← and → move the frame one chip at a time across the lines, and ← on the first chip stays", () => {
+  const framed = (keys) => lines(walk(["left", ...keys], { filter: three }).filter);
+  assert.deepEqual(framed([]), ["Status: needs you finished", "Kind: [agent]"]);
+  assert.deepEqual(framed(["left"]), ["Status: needs you [finished]", "Kind: agent"]);
+  assert.deepEqual(framed(["left", "left"]), ["Status: [needs you] finished", "Kind: agent"]);
+  assert.deepEqual(framed(["left", "left", "left"]), ["Status: [needs you] finished", "Kind: agent"]);
+  assert.deepEqual(framed(["left", "left", "right"]), ["Status: needs you [finished]", "Kind: agent"]);
+});
+
+test("expanded, → past the last chip returns to the search field, the conditions and the query as they were", () => {
+  assert.deepEqual(walk(["left", "right"], { filter: three }), { filter: three, query: "", taken: true });
+  assert.deepEqual(walk(["left", "left", "right", "right"], { filter: three }), { filter: three, query: "", taken: true });
+});
+
+test("expanded, ↓ and ↑ move the frame to the line below or above as drawn, to the chip nearest horizontally; nothing past the first or last line", () => {
+  // Drawn in walk order: needs you (40) finished (120) on line 0, working (40)
+  // wrapped to line 1, agent (40) pane (110) on line 2.
+  const filter = applied(blocked, done, working, agentKind, paneKind);
+  const chips = [{ line: 0, mid: 40 }, { line: 0, mid: 120 }, { line: 1, mid: 40 }, { line: 2, mid: 40 }, { line: 2, mid: 110 }];
+  const framed = (keys) => expanded(walk(["left", ...keys], { filter, chips }).filter, where)
+    .flatMap((l) => l.chips).findIndex((c) => c.framed);
+  assert.equal(framed([]), 4, "pane, the last chip");
+  assert.equal(framed(["up"]), 2, "pane to working, the only chip on the line above");
+  assert.equal(framed(["up", "up"]), 0, "working (40) to needs you (40), nearer than finished (120)");
+  assert.equal(framed(["up", "up", "up"]), 0, "nothing above the first line");
+  assert.equal(framed(["down"]), 4, "nothing below the last line");
+  assert.equal(framed(["left", "left", "left", "down"]), 2, "finished to working, a line down within Status");
+});
+
+test("expanded, ⌫ or Delete removes the framed chip and keeps the frame in place: on the chip that took its place, or the one before when it was last", () => {
+  for (const key of ["backspace", "delete"]) {
+    const middle = walk(["left", "left", key], { filter: three });
+    assert.deepEqual(middle.filter.conditions, [agentKind, blocked], key);
+    assert.deepEqual(lines(middle.filter), ["Status: needs you", "Kind: [agent]"], key);
+    const last = walk(["left", key], { filter: three });
+    assert.deepEqual(lines(last.filter), ["Status: needs you [finished]"], key);
+  }
+});
+
+test("expanded, removing the last condition returns to the search field", () => {
+  assert.deepEqual(walk(["left", "backspace"], { filter: applied(blocked) }), { filter: applied(), query: "", taken: true });
+  assert.deepEqual(walk(["left", "backspace", "backspace", "backspace"], { filter: three }), { filter: applied(), query: "", taken: true });
+});
+
+test("expanded, ⇧⌫ removes every condition on the framed chip's line, and the frame moves to the line that took its place", () => {
+  const status = walk(["left", "left", "left", "shift-backspace"], { filter: applied(agentKind, blocked, docs, done) });
+  assert.deepEqual(status.filter.conditions, [agentKind, docs]);
+  assert.deepEqual(lines(status.filter), ["Kind: [agent]", "Space: docs"]);
+  const last = walk(["left", "shift-delete"], { filter: applied(agentKind, blocked, docs, done) });
+  assert.deepEqual(lines(last.filter), ["Status: needs you finished", "Kind: [agent]"]);
+  assert.deepEqual(walk(["left", "shift-backspace"], { filter: applied(blocked, done) }), { filter: applied(), query: "", taken: true });
+});
+
+test("expanded, ⌃F goes straight to the menu and / to picking spaces, so reviewing and adding are one flow", () => {
+  assert.deepEqual(walk(["left", "ctrl-f"], { filter: three }).filter, { ...three, mode: "menu" });
+  const picking = walk(["left", "/"], { filter: three }).filter;
+  assert.deepEqual(picking, { ...three, mode: "picking", pick: { name: "", at: 0 } });
+  // In navigation, / starts picking too, not searching.
+  assert.equal(walk(["left", "/"], { filter: three, navigation: true }).filter.mode, "picking");
+});
+
+test("expanded, Esc or ⏎ returns to the search field and changes nothing", () => {
+  for (const key of ["escape", "enter"]) {
+    assert.deepEqual(walk(["left", "left", key], { filter: three }), { filter: three, query: "", taken: true }, key);
+  }
+});
+
+test("expanded, a key that types returns to the search field and is typed into the query", () => {
+  assert.deepEqual(walk(["left", { type: "key", key: "c", action: null, text: "c" }], { filter: three }), { filter: three, query: "c", taken: true });
+  assert.deepEqual(walk(["left", { type: "key", key: "shift-c", action: null, text: "C" }], { filter: three }), { filter: three, query: "C", taken: true });
+  // Without the character from Herdr, the keystroke says it.
+  assert.deepEqual(walk(["left", "space"], { filter: three }), { filter: three, query: " ", taken: true });
+  assert.deepEqual(walk(["left", "shift-c"], { filter: three }), { filter: three, query: "C", taken: true });
+});
+
+test("expanded in vim-style navigation, a key that types returns to the list and is then the navigation's own (j moves, h switches category)", () => {
+  for (const key of ["j", "h", "x"]) {
+    assert.deepEqual(walk(["left", key], { filter: three, query: "cart", navigation: true }), { filter: three, query: "cart", taken: false }, key);
+  }
+});
+
+test("expanded, a click on a chip removes that condition and returns to the search field", () => {
+  const open = walk(["left"], { filter: three }).filter;
+  assert.deepEqual(click(open, "chip", done), { filter: applied(agentKind, blocked), query: "cart", taken: true });
+});
+
+test("expanded, the pills stay collapsed: a click on one opens the menu, and its × removes the dimension and leaves the view expanded", () => {
+  const open = walk(["left", "left"], { filter: three }).filter;
+  assert.deepEqual(pills(open, "all"), [{ dim: "kind", text: "agent", tip: "agent" }, { dim: "status", text: "Status 2", tip: "needs you, finished" }]);
+  assert.deepEqual(click(open, "pill", { dim: "kind" }).filter, { ...three, mode: "menu" });
+  const removed = click(open, "remove", { dim: "status" }).filter;
+  assert.deepEqual(lines(removed), ["Kind: [agent]"]);
+  assert.deepEqual(click(removed, "remove", { dim: "kind" }).filter, applied());
+});
+
+test("expanded, every other key is the view's and does nothing: no category switch, no clearing, no closing", () => {
+  const open = walk(["left", "left"], { filter: three }).filter;
+  for (const key of ["tab", "shift-tab", "ctrl-u", "ctrl-c", "ctrl-n", "ctrl-s", "pageup", "home"]) {
+    assert.deepEqual(walk([key], { filter: open }), { filter: open, query: "", taken: true }, key);
+  }
 });
