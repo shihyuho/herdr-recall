@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PROTOTYPE — All 先過濾再搜尋</title>
+  <!--
+    PROTOTYPE, throwaway. Not part of the site; do not merge to main.
+    Question: on Recall's All, how should a person narrow the list BEFORE typing an fzf query?
+    Three variants on the site's own demo dialog (same lib/, same demo world), switched with ?variant=A|B|C:
+      A  ⌃F opens a menu, one letter applies and returns to typing (Shift+letter keeps it open)   ← the one agreed on
+      B  the same menu, staying open until Enter
+      C  an always-visible row of options with counts; click, or ⌃F to move into it
+    B and C are the alternatives that lost. The demo data is made up.
+    Run: python3 -m http.server -d site 8765  →  http://localhost:8765/prototype-all-filter.html
+  -->
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    body { padding: 28px 0 120px; }
+    .proto-wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+    .proto-banner { font-size: 0.82rem; color: var(--text-faint); margin-bottom: 6px; letter-spacing: 0.04em; }
+    .proto-wrap h1 { font-size: 1.5rem; margin: 0 0 6px; }
+    .proto-wrap > p { color: var(--text-soft); margin: 0 0 18px; max-width: 70ch; }
+
+    .dlg { position: relative; }
+    .dlg.live { height: 500px; grid-template-rows: 48px auto 1fr 28px; }
+
+    /* pills in the search field */
+    .pills { flex: none; display: flex; gap: 6px; max-width: 60%; overflow: hidden; }
+    .pills:empty { display: none; }
+    .dlg-search input { min-width: 80px; }
+    .pill {
+      cursor: pointer; flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 3px 0 7px;
+      border-radius: 6px; font-size: 11.5px; color: var(--d-fg);
+      background: color-mix(in srgb, var(--d-accent) 18%, transparent);
+    }
+    .pill i { font-style: normal; color: var(--d-dim); }
+    .pill button {
+      all: unset; cursor: pointer; width: 14px; height: 14px; line-height: 14px; text-align: center;
+      border-radius: 4px; color: var(--d-dim); font-size: 12px;
+    }
+    .pill button:hover { background: var(--d-raised); color: var(--d-fg); }
+
+    /* variant A: the menu under the header */
+    .menu {
+      position: absolute; top: 49px; left: 61px; right: 0; z-index: 3;
+      background: var(--d-chrome); border-bottom: 1px solid var(--d-border);
+      padding: 8px 12px 10px; box-shadow: 0 10px 24px rgba(0,0,0,.18);
+    }
+    .menu[hidden] { display: none; }
+    .opt-row { display: flex; align-items: center; gap: 6px; padding: 3px 0; flex-wrap: wrap; }
+    .opt-row > b { width: 54px; flex: none; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--d-dim); font-weight: 600; }
+    .opt {
+      all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px 0 4px;
+      border-radius: 6px; font-size: 12px; color: var(--d-muted); border: 1px solid transparent;
+    }
+    .opt:hover { background: var(--d-raised); color: var(--d-fg); }
+    .opt kbd {
+      min-width: 16px; height: 16px; line-height: 16px; text-align: center; padding: 0 3px; border-radius: 4px; border: 0;
+      background: var(--d-raised); color: var(--d-fg); font: 600 11px var(--font-mono);
+    }
+    .opt em { font-style: normal; color: var(--d-dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .opt[aria-pressed="true"] {
+      color: var(--d-fg); border-color: color-mix(in srgb, var(--d-accent) 45%, transparent);
+      background: color-mix(in srgb, var(--d-accent) 16%, transparent);
+    }
+    .opt[aria-pressed="true"] kbd { background: var(--d-accent); color: var(--d-bg); }
+    .opt.cursor { outline: 2px solid var(--d-accent); outline-offset: 1px; }
+    .menu-hint { margin-top: 6px; font-size: 11px; color: var(--d-dim); }
+
+    /* variant C: the always-visible row */
+    .facets { min-height: 0; }
+    .facets:not(:empty) { padding: 6px 12px 7px 72px; border-bottom: 1px solid var(--d-border); background: var(--d-chrome); }
+    .facets .opt-row { padding: 1px 0; }
+    .facets.focus { box-shadow: inset 3px 0 0 var(--d-accent); }
+
+    /* the state panel under the dialog */
+    .panel { margin-top: 18px; display: grid; grid-template-columns: 1.1fr 1fr; gap: 16px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+    .card h2 { margin: 0 0 8px; font-size: 0.8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--text-faint); font-weight: 600; }
+    .card dl { margin: 0; display: grid; grid-template-columns: 96px 1fr; gap: 5px 10px; font-size: 0.9rem; }
+    .card dt { color: var(--text-faint); }
+    .card dd { margin: 0; color: var(--text); }
+    .card dd.none { color: var(--text-faint); }
+    .card .warn { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); font-size: 0.88rem; }
+    .card table { border-collapse: collapse; font-size: 0.88rem; width: 100%; }
+    .card td { padding: 3px 0; vertical-align: top; }
+    .card td:first-child { white-space: nowrap; padding-right: 14px; color: var(--text); font-family: var(--font-mono); font-size: 0.82rem; }
+    .card td:last-child { color: var(--text-soft); }
+    .card .acts { margin-top: 12px; display: flex; gap: 8px; }
+    .card .acts button { font: inherit; font-size: 0.85rem; padding: 4px 10px; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); cursor: pointer; }
+
+    /* the variant switcher: not part of the design */
+    .switcher {
+      position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 50;
+      display: flex; align-items: center; gap: 4px; padding: 6px; border-radius: 999px;
+      background: #111; color: #fff; box-shadow: 0 8px 28px rgba(0,0,0,.35); font-size: 13px;
+    }
+    .switcher button { all: unset; cursor: pointer; width: 30px; height: 30px; text-align: center; border-radius: 999px; font-size: 15px; }
+    .switcher button:hover { background: #333; }
+    .switcher span { padding: 0 10px; min-width: 250px; text-align: center; }
+    @media (max-width: 800px) { .panel { grid-template-columns: 1fr; } }
+  </style>
+  <script>
+    try { var t = localStorage.getItem("recall-theme"); if (t) document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+  </script>
+  <script type="module" src="prototype-all-filter.js"></script>
+</head>
+<body>
+  <div class="proto-wrap">
+    <div class="proto-banner">PROTOTYPE · 用完即丟 · 資料是假的，清單規則是 Recall 自己的 lib/</div>
+    <h1>All：先過濾，再打字搜尋</h1>
+    <p>點一下對話框讓它取得焦點，然後照右下的按鍵表操作。條件在關閉（<kbd>esc</kbd>）再開啟（<kbd>⌘E</kbd>）後仍然保留；<kbd>⏎</kbd> 會真的把「你在」移到那一列。底部的黑色膠囊切換三種做法。</p>
+
+    <div class="demo" id="demo">
+      <div class="where" aria-live="polite">
+        <span class="where-k">You're in</span>
+        <span class="where-v" id="where"></span>
+        <span class="where-hint"><kbd>⌘E</kbd> opens Recall</span>
+      </div>
+      <div class="dlg" id="dlg" role="dialog" aria-label="Recall prototype"></div>
+    </div>
+
+    <div class="panel">
+      <div class="card" id="state"></div>
+      <div class="card" id="keys"></div>
+    </div>
+  </div>
+
+  <div class="switcher" aria-label="Prototype variants">
+    <button type="button" id="prev" aria-label="Previous variant">←</button>
+    <span id="variant-label"></span>
+    <button type="button" id="next" aria-label="Next variant">→</button>
+  </div>
+</body>
+</html>
