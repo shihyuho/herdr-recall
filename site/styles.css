@@ -35,6 +35,7 @@
   --d-dim: #8b8c94;
   --d-selection: #e3eaf7;
   --d-rail-on: #ececf0;
+  --d-selected: #e2e5ec;
   --d-accent: #2f6bd8;
   --d-blocked: #d93a2e;
   --d-done: #1f9a5c;
@@ -73,6 +74,7 @@
     --d-dim: #7d7e86;
     --d-selection: #3a4352;
     --d-rail-on: #35363c;
+    --d-selected: #3b3d44;
     --d-accent: #8db4f2;
     --d-blocked: #f0594d;
     --d-done: #4cc38a;
@@ -92,7 +94,7 @@
   --accent: #f0594d; --accent-ink: #150a09; --accent-soft: rgba(240,89,77,.14);
   --d-bg: #26272b; --d-chrome: #1c1d20; --d-field: #1f2023; --d-raised: #34353a;
   --d-border: #36373c; --d-fg: #ececef; --d-muted: #b4b4bb; --d-dim: #7d7e86;
-  --d-selection: #3a4352; --d-rail-on: #35363c; --d-accent: #8db4f2;
+  --d-selection: #3a4352; --d-rail-on: #35363c; --d-selected: #3b3d44; --d-accent: #8db4f2;
   --d-blocked: #f0594d; --d-done: #4cc38a; --d-working: #e0b44c;
   --d-cyan: #5ec4d4; --d-yellow: #e0b44c; --d-magenta: #c88ae8; --d-blue: #7aa7f0;
 }
@@ -335,6 +337,70 @@ kbd {
 
 .dlg-empty { height: 100%; display: grid; place-items: center; color: var(--d-dim); }
 
+/* the tags after a name: where Enter goes back to, and where you are */
+.tag {
+  flex: none; align-self: center; height: 16px; padding: 0 6px; display: inline-flex; align-items: center;
+  border: 1px solid; border-radius: 5px; font-size: 10.5px; font-weight: 400; line-height: 1;
+}
+.tag.previous { color: var(--d-accent); border-color: color-mix(in srgb, var(--d-accent) 55%, transparent); }
+.tag.current {
+  color: color-mix(in srgb, var(--d-working) 75%, transparent);
+  border-color: color-mix(in srgb, var(--d-working) 30%, transparent);
+  background: color-mix(in srgb, var(--d-working) 6%, transparent);
+}
+/* the previous place, pinned though the Filter leaves it out: quieter, and ruled off
+   (between it and the next row, so the rule still shows while it is selected) */
+.r.pinned { position: relative; margin-bottom: 5px; }
+.r.pinned .tt { color: var(--d-muted); }
+.r.pinned::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -3px; height: 1px; background: var(--d-border); }
+
+/* All's Filter: pills in the search field */
+.dlg-pills { flex: 0 1 auto; min-width: 0; max-width: 60%; display: flex; gap: 6px; overflow: hidden; }
+.dlg-pills:empty { display: none; }
+.pill {
+  flex: none; height: 20px; display: inline-flex; align-items: center; gap: 4px; padding: 0 3px 0 7px;
+  border-radius: 6px; font-size: 11.5px; white-space: nowrap; color: var(--d-fg); background: var(--d-selected); cursor: pointer;
+}
+.pill button {
+  width: 14px; height: 14px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 4px;
+  background: transparent; font: inherit; font-size: 12px; line-height: 1; color: var(--d-dim); cursor: pointer;
+}
+.pill button:hover { background: var(--d-raised); color: var(--d-fg); }
+.pill.pending { padding: 0 7px; font-style: italic; color: var(--d-dim); cursor: default; }
+.dlg.f-menu .dlg-search input, .dlg.f-expanded .dlg-search input { caret-color: transparent; }
+
+/* the panel under the header, over the top of the list: the menu, the space picker, the expanded view */
+.dlg-panel {
+  position: absolute; z-index: 1; top: 48px; left: 60px; right: 0; max-height: calc(100% - 48px - 28px); overflow-y: auto;
+  padding: 8px 12px 10px; background: var(--d-chrome); border-bottom: 1px solid var(--d-border);
+  box-shadow: 0 10px 24px -8px color-mix(in srgb, #000 35%, transparent);
+}
+.dlg-panel[hidden] { display: none; }
+.fp-line { display: flex; align-items: flex-start; gap: 6px; padding: 3px 0; }
+.fp-line > b { width: 54px; height: 22px; flex: none; display: flex; align-items: center; font-size: 10.5px; font-weight: 600; color: var(--d-dim); }
+.fp-chips { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.fp-line.wraps .fp-chips { flex-wrap: wrap; }
+.fp-line.laid .fp-chips { overflow: hidden; }
+.fp-hint { margin-top: 6px; font-size: 11px; color: var(--d-dim); }
+.fp-none { height: 22px; display: flex; align-items: center; font-size: 12px; color: var(--d-dim); }
+.fo, .fc {
+  flex: none; height: 22px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px;
+  border: 1px solid var(--d-chrome); border-radius: 6px; background: transparent;
+  font: inherit; font-size: 12px; white-space: nowrap; color: var(--d-muted); cursor: pointer;
+}
+.fo { padding-left: 4px; }
+.fo.bare { padding-left: 8px; }
+.fo kbd {
+  min-width: 16px; height: 16px; padding: 0 3px; display: grid; place-items: center; border: 0; border-radius: 4px; box-shadow: none;
+  font: 600 11px/1 var(--font-sans); background: var(--d-raised); color: var(--d-fg);
+}
+.fo[aria-pressed="true"] { background: var(--d-selected); border-color: var(--d-accent); color: var(--d-fg); }
+.fo[aria-pressed="true"] kbd { background: var(--d-accent); color: var(--d-bg); }
+.fc.on { background: var(--d-selected); border-color: var(--d-selected); color: var(--d-fg); }
+.fc.framed { border-color: var(--d-accent); }
+.fc b { color: var(--d-accent); font-weight: 600; }
+.fo:hover, .fc:hover { background: var(--d-raised); color: var(--d-fg); }
+
 .dlg-foot {
   display: flex; align-items: center; gap: 14px; padding: 0 14px; overflow: hidden;
   font-size: 11px; background: var(--d-chrome); border-top: 1px solid var(--d-border);
@@ -490,6 +556,10 @@ section { scroll-margin-top: 80px; }
   .dlg-title, .dlg-esc { display: none; }
   .dlg-sort button { padding: 0 6px; font-size: 11px; }
   .dlg-body { grid-template-columns: 50px 1fr; }
+  .dlg-panel { top: 44px; left: 50px; max-height: calc(100% - 44px - 28px); }
+  .dlg-search { gap: 6px; padding: 0 8px; }
+  .dlg-pills { max-width: 75%; gap: 4px; }
+  .dlg-search input { min-width: 40px; }
   .dlg-rail button { width: 44px; height: 44px; }
   .c-loc, .h-loc { display: none; }
   .dlg-cols, .r { --w-st: auto; }
