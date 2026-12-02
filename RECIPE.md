@@ -186,14 +186,14 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
   - `ui.js`: the drawing, tested by the command below against a stand-in for Herdr's runtime (`tests/herdr-runtime.mjs`);
   - `lib/`: pure functions, tested with `node --test 'tests/*.test.mjs'`:
     - `listview.js` for what a category shows: its rows with their highlights, the total, the opening selection and which row is previous, All's under its Filter with the previous place pinned when the Filter leaves it out;
-    - `filter.js` for the Filter: which rows its conditions keep, what each key and click does to it (a reducer from a state, `{ conditions, mode }`, with the name typed and the framed space while picking, or the framed condition while expanded, and an event to the next state), its pills, its menu, the spaces the picker lists, the expanded view's lines, the conditions kept from last time read against the spaces that exist, and moving a frame a line up or down among wrapped chips;
+    - `filter.js` for the Filter: which rows its conditions keep, what each key and click does to it (a reducer from a state, `{ conditions, mode }`, with the name typed and the framed space while picking, or the framed condition while expanded, and an event to the next state), its pills, its menu, the spaces the picker lists, the expanded view's lines, the conditions kept from last time read against the spaces that exist, moving a frame a line up or down among wrapped chips, and what the dialog says of the Filter (the search field's placeholder and count, an empty list's text, the line under the panel, the footer's keys), so the mod and the site's demo say the same;
     - `chipflow.js` for where wrapped chips fall in the panel under the header, the picker's and the expanded view's: each one's line and horizontal middle, from the widths textwidth.js works out;
     - `items.js` for the rows of each category, All's included;
     - `clues.js` and `clue-extract.js` for Clues;
     - `clues-refresh.js` for Clues' data refresh (the pane-state and buffer rounds), run with Herdr's `exec` and `hc` handed in;
     - `fuzzy.js` for search;
     - `mru.js` for recency;
-    - `config.js` for `recall.json`;
+    - `config.js` for `recall.json`, and how the footer names a key;
     - `columns.js` for location text, the room each column needs, how wide the list is and how wide each column is drawn;
     - `textwidth.js` for how wide a text is drawn;
     - `look.js` for the text scale, the font and the tags' faded colors;
@@ -275,7 +275,7 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
 - On All, `⌃F` `n` leaves only the rows that need you, a `needs you` pill shows in the search field, the count reads their number, and typing searches only them; the columns don't move. `⌃F` `⇧N` `f` leaves needs you and finished under one `Status 2` pill, whose tooltip names both. `⌃F` then `j`, `h` or Escape closes the menu and changes nothing, and types nothing.
 - With a Filter applied and nothing typed, Backspace removes the last pill whole, in the default input and in vim-style navigation alike; with a query typed it deletes a letter. `⌃U` clears the query, then the Filter. Escape clears the query, then closes, and the Filter stays.
 - On All, `⌃F` `n` `⌃F` `h`, type `cart`, close and reopen: the dialog opens with the `needs you` and `in here (<its name>)` pills from its first frame, in that order, the query empty and the menu closed. Reopening from another space, here is that space. Apply a space by name, close that space, and reopen: its condition is gone and the rest still apply. `⌃U` with nothing typed, close and reopen: no Filter.
-- Clicking a menu option applies it and closes the menu; clicking a pill opens the menu; clicking a pill's × removes it, without opening the menu. Each lights up under the pointer at once.
+- Clicking a menu option applies it and closes the menu; clicking a pill opens the menu; clicking a pill's × removes it, without opening the menu. Each menu option and each × lights up under the pointer at once; the pill itself does not light.
 - On Spaces, Tabs, Panes, Agents and Clues, `⌃F` does nothing and no pills show.
 - On All, `⌃F` `h` leaves the rows of the space you are in, under an `in here (<its name>)` pill; going to another space and reopening, the same pill leaves that space's rows. A linked worktree's rows are not its main checkout's.
 - On All with `cart` typed, `⌃F` `/` empties the field to "Space name" and lists every space in Herdr's order, the count reading `n/n`; typing `api` lists the spaces holding those letters, the ones with `api` unbroken first, and the count reads matches over spaces. Enter applies the framed space and frames the next; Enter again applies that one too, and the menu (`⌃F`) then shows both pressed. Left, Right, Up and Down move the frame, Up and Down by the lines as drawn, also on a narrow window and at a high zoom. Escape, or Backspace with the name empty, ends picking with `cart` back in the field. Clicking a space applies it and ends picking. Each space lights up under the pointer at once.

@@ -32,6 +32,14 @@ _Avoid_: source, other, match
 Where something sits: a pane or agent in its space and tab, a tab in its space, a space on its machine ("This computer" for this one).
 _Avoid_: place (Herdr's word for a space), where
 
+**Previous place**:
+The row Enter goes back to: the first row of a category's untyped, unfiltered order that is not where you are. It is tagged `previous`, and on All a Filter that leaves it out still lists it first (ADR 0003). The one use of "place" Recall accepts, as a whole term: it names a row, never a space.
+_Avoid_: previous location, last place
+
+**Tag**:
+The small outlined word after a row's name that says what the row is to you: `previous` on the previous place, `current` on every row for where you are now. A tag marks a row; it never limits the list, so it is no condition.
+_Avoid_: badge (the space's letter at the row's end), label
+
 **Tab name**:
 What Herdr calls a tab, and so what Recall calls it: the name someone gave it, else its position in its space ("1").
 _Avoid_: tab label, tab title, tab number
