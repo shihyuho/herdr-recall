@@ -110,6 +110,25 @@ test("the Filter's keys: ⌃F opens its menu and ⌃U clears, unless recall.json
   assert.equal(actionFor(malformed, "ctrl-g"), null);
 });
 
+// The navigator binds filter and clear ahead of the keys it handles itself,
+// so a default they took from another action would silently end that one.
+test("the Filter's keys leave a keystroke recall.json already gives another action to that action", () => {
+  const keysOf = (keybindings) => parseConfig(JSON.stringify({ keybindings })).config.keys;
+  const vim = keysOf({ move_up: ["ctrl-u", "up"], move_down: ["C-f", "down"] });
+  assert.deepEqual(vim.clear, [], "⌃U stays move_up's");
+  assert.deepEqual(vim.filter, [], "⌃F stays move_down's");
+  const swapped = keysOf({ clear: ["ctrl-f"] });
+  assert.deepEqual(swapped.filter, [], "⌃F is clear's, as recall.json says");
+  assert.deepEqual(swapped.clear, ["ctrl-f"]);
+  // Given in recall.json, a Filter key is kept as given, even one another action has too.
+  const both = keysOf({ move_up: ["ctrl-u"], clear: ["ctrl-u"] });
+  assert.deepEqual(both.clear, ["ctrl-u"]);
+  assert.deepEqual(both.move_up, ["ctrl-u"]);
+  // Nothing in the way: the defaults.
+  assert.deepEqual(keysOf({ move_up: ["k", "up"] }).filter, ["ctrl-f"]);
+  assert.deepEqual(keysOf({ move_up: ["k", "up"] }).clear, ["ctrl-u"]);
+});
+
 test("categories wins over tabs; tabs counts only when categories is absent", () => {
   const categoriesOf = (o) => parseConfig(JSON.stringify(o)).config.categories;
   assert.deepEqual(categoriesOf({ categories: ["panes"], tabs: ["agents", "all"] }), ["panes"]);
