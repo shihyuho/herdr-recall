@@ -6,11 +6,19 @@ Recall is a switcher for the Herdr app: it lists where you have been in Herdr, m
 
 **Category**:
 One of the lists the switcher offers on its left, such as Spaces, Tabs, Panes or Agents; you switch between them, and only one shows at a time.
-_Avoid_: tab (a Herdr tab is something else), section, filter
+_Avoid_: tab (a Herdr tab is something else), section
 
 **All**:
 The category that lists every space, tab, pane and agent together, so one search covers them all. Its title reads "Find Anywhere".
 _Avoid_: Others
+
+**Filter**:
+The conditions on Status, Kind and Space that limit what All lists before the query.
+_Avoid_: facet, scope
+
+**condition**:
+One value in one dimension of the Filter: a status, a kind or a space.
+_Avoid_: criterion, tag
 
 **Clues**:
 The category that finds panes by their clues rather than by their names.

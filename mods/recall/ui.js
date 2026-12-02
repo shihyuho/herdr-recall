@@ -108,7 +108,7 @@ export function keyLabel(keystroke) {
 
 // ── header ────────────────────────────────────────────────────────────────
 
-function filterChip(t, u, label) {
+function typeChip(t, u, label) {
   return div().px(u(6)).h(u(18)).flex_none().flex().items_center().rounded(u(4)).text_size(u(11)).font_semibold()
     .bg(t[CHIP_COLOR[label] ?? CLUE_COLOR[label] ?? "accent"] ?? t.accent).text_color(t.background)
     .child(label === "." ? "content" : label);
@@ -143,7 +143,7 @@ function header(t, u, nav, view) {
     .border_color(nav.mode === "navigation" ? t.border : t.accent).bg(t.background)
     .children([
       svg("mods/recall/icons/search.svg").size(u(14)).text_color(t.dim),
-      label ? filterChip(t, u, label) : null,
+      label ? typeChip(t, u, label) : null,
       Input.new(nav.input).flex_1().h_full().text_size(u(12.8)).text_color(nav.mode === "navigation" ? t.muted : t.foreground),
       nav.mode === "navigation" && !nav.query ? div().flex_none().text_size(u(11)).text_color(t.dim).child("/ to filter") : null,
       div().flex_none().text_size(u(11)).text_color(t.dim).child(count),
@@ -288,7 +288,7 @@ function hints(nav) {
   const close = [first("dismiss"), nav.query ? "clear" : "close"];
   let out;
   if (nav.mode === "navigation") out = [[first("select"), "open"], [move, "move"], ["/", "filter"], [first("next_category"), "category"], close];
-  else if (nav.mode === "filtering") out = [[first("select"), "open"], [move, "move"], [first("dismiss"), "done"], [first("force_quit"), "close"]];
+  else if (nav.mode === "searching") out = [[first("select"), "open"], [move, "move"], [first("dismiss"), "done"], [first("force_quit"), "close"]];
   else out = [[first("select"), "open"], [move, "move"], [first("next_category"), "category"], close];
   const extra = nav.category === "agents" ? [["⌃S", "sort"]] : nav.category === "clues" ? [[".", "buffers"], [PREFIXES, "prefixes"]] : [];
   return [...out.slice(0, -1), ...extra, out[out.length - 1]];
@@ -306,8 +306,8 @@ function footer(t, u, nav) {
   const all = hints(nav);
   const tail = all.pop();
   // The tail is the Esc hint, and takes a click only while it reads "close":
-  // with a query typed it reads "clear", and while filtering it is Ctrl+C's.
-  const tailChip = nav.mode !== "filtering" && tail[1] === "close" ? escChip(tail) : chip(tail);
+  // with a query typed it reads "clear", and while searching it is Ctrl+C's.
+  const tailChip = nav.mode !== "searching" && tail[1] === "close" ? escChip(tail) : chip(tail);
   return h_flex().h(u(28)).flex_none().px(u(14)).gap(u(14)).items_center().border_t(1).border_color(t.border).bg(t.chrome)
     .text_size(u(11)).overflow_hidden()
     .children([

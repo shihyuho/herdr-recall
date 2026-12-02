@@ -145,8 +145,8 @@ test("the footer's Esc chip reading clear is a plain chip: no id, no hover, no h
   assert.deepEqual(plain, []);
 });
 
-test("no other footer chip takes a click, and while filtering only the header's Esc does", () => {
+test("no other footer chip takes a click, and while searching only the header's Esc does", () => {
   const footerClicks = (state) => drawnElements(dialog(state)).filter((el) => el.styles.on_click && !el.styles.id);
   assert.deepEqual(footerClicks(), []);
-  assert.deepEqual(escHints({ mode: "filtering" }).map((el) => el.styles.id), ["recall-esc-header"]);
+  assert.deepEqual(escHints({ mode: "searching" }).map((el) => el.styles.id), ["recall-esc-header"]);
 });

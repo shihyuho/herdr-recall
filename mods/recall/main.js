@@ -387,9 +387,9 @@ export default class Recall extends View {
     this.at = null;
   }
 
-  /** Esc: leave the filter, then clear the query, then close. */
+  /** Esc: leave the search, then clear the query, then close. */
   backOut() {
-    if (this.mode === "filtering") {
+    if (this.mode === "searching") {
       this.mode = "navigation";
       this.focusForMode();
     } else if (this.query) this.clearQuery();
@@ -398,11 +398,11 @@ export default class Recall extends View {
 
   onKey(e, cx) {
     const k = normalizeKey(e.keystroke) ?? e.keystroke;
-    const typing = this.mode === "type" || this.mode === "filtering";
+    const typing = this.mode === "type" || this.mode === "searching";
     const printable = isPrintable(k);
 
     if (k === "escape") this.backOut();
-    else if (this.mode === "filtering" && printable) return; // the input types it
+    else if (this.mode === "searching" && printable) return; // the input types it
     else {
       const action = actionFor(this.keys, k);
       if (action === "dismiss") this.backOut();
@@ -418,7 +418,7 @@ export default class Recall extends View {
         this.query = this.input.value();
         this.at = null;
       } else if (this.mode === "navigation" && k === "/") {
-        this.mode = "filtering";
+        this.mode = "searching";
         this.focusForMode();
       } else if (this.mode === "navigation" && k === "j") this.move(1);
       else if (this.mode === "navigation" && k === "k") this.move(-1);
