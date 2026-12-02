@@ -13,7 +13,7 @@ import {
   CLEAR_KEY, emptyFilter, emptyText, expanded, filterFooter, filterStep, keptConditions, menu, panelFooter, panelHint, picker, pills,
   placeholder, searchCount,
 } from "./lib/filter.js";
-import { panelChips } from "./lib/chipflow.js";
+import { chipRows, expandedLeads, panelChips } from "./lib/chipflow.js";
 import { metricsFor } from "./lib/textwidth.js";
 import { actionFor, normalizeKeys } from "./lib/config.js";
 import { createWorld, focusPane, targetPane, tryFilter, SPACE_COLORS } from "./world.js";
@@ -282,12 +282,7 @@ if (dlg) {
 
   /** Chips by the lines chipflow.js worked out for them, not wrapped by the browser. */
   function chipLines(chips, layout, labelOf) {
-    const byLine = [];
-    chips.forEach((chip, i) => {
-      const line = layout[i]?.line ?? 0;
-      (byLine[line] ??= { first: i, chips: [] }).chips.push(chip);
-    });
-    return byLine.filter(Boolean).map(({ first, chips: drawn }) => panelLine(labelOf(first), drawn, "laid")).join("");
+    return chipRows(chips, layout).map(({ first, chips: drawn }) => panelLine(labelOf(first), drawn, "laid")).join("");
   }
 
   /** A menu option: its letter, if it has one, and its name; pressed when applied. */
@@ -315,11 +310,11 @@ if (dlg) {
   }
 
   function expandedHtml() {
-    const chips = expanded(state.filter, where()).flatMap((line) => line.chips.map((c) => ({ ...c, lineLabel: line.label })));
-    const html = chips.map((c) => `<button type="button" tabindex="-1" class="fc on${c.framed ? " framed" : ""}" `
+    const lines = expanded(state.filter, where());
+    const leads = expandedLeads(lines);
+    const html = lines.flatMap((line) => line.chips).map((c) => `<button type="button" tabindex="-1" class="fc on${c.framed ? " framed" : ""}" `
       + `data-chip-dim="${c.dim}" data-chip-value="${esc(c.value)}">${esc(c.label)}</button>`);
-    return chipLines(html, layoutChips(), (i) => (i === 0 || chips[i - 1].dim !== chips[i].dim ? chips[i].lineLabel : ""))
-      + hintLine();
+    return chipLines(html, layoutChips(), (i) => leads[i]) + hintLine();
   }
 
   /** The panel, drawn over the top of the list, while the Filter is in one of its modes. */

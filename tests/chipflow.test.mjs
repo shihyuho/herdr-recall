@@ -4,7 +4,8 @@
 // which is what moving the frame a line up or down needs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { expandedChips, flowChips, panelChips, pickerChips } from "../mods/recall/lib/chipflow.js";
+import { chipRows, expandedChips, expandedLeads, flowChips, panelChips, pickerChips } from "../mods/recall/lib/chipflow.js";
+import { expanded } from "../mods/recall/lib/filter.js";
 import { metricsFor } from "../mods/recall/lib/textwidth.js";
 
 test("chips fill a line left to right, gap between them, and one that does not fit starts the next line at the left", () => {
@@ -55,4 +56,37 @@ test("the panel's chips are the picker's spaces while picking, the expanded view
   assert.deepEqual(lines({ conditions: [...spaces, agent], mode: "expanded", framed: agent }), [0, 1, 1, 1, 2], "Kind first, then Space");
   assert.deepEqual(lines({ conditions: [...spaces, agent], mode: "menu" }), []);
   assert.deepEqual(lines({ conditions: [...spaces, agent], mode: "none" }), []);
+});
+
+test("the drawers draw the chips in rows by the lines laid out for them, each row knowing which chip it starts with", () => {
+  const layout = [{ line: 0 }, { line: 0 }, { line: 1 }, { line: 3 }];
+  assert.deepEqual(chipRows(["a", "b", "c", "d"], layout), [
+    { first: 0, chips: ["a", "b"] },
+    { first: 2, chips: ["c"] },
+    { first: 3, chips: ["d"] },
+  ], "a line with no chip on it draws no row");
+  // Before the navigator has laid them out, every chip is on the top line.
+  assert.deepEqual(chipRows(["a", "b"], undefined), [{ first: 0, chips: ["a", "b"] }]);
+  assert.deepEqual(chipRows([], layout), []);
+});
+
+test("the expanded view's rows are led by their dimension's name on its first row, and by nothing on the rows it wraps onto", () => {
+  // As above: four 62px Space chips, three to a line, under Status's and Kind's one each.
+  const geist = metricsFor(null);
+  const where = { spaces: ["sp-a", "sp-b", "sp-c", "sp-d"].map((id) => ({ id, name: "mmmm" })), here: null };
+  const filter = {
+    conditions: [{ dim: "status", value: "blocked" }, ...where.spaces.map(({ id }) => ({ dim: "space", value: id })), { dim: "kind", value: "agent" }],
+    mode: "expanded",
+  };
+  const lines = expanded(filter, where);
+  const leads = expandedLeads(lines);
+  assert.deepEqual(leads, ["Status", "Kind", "Space", "", "", ""]);
+  const rows = chipRows(lines.flatMap((line) => line.chips), panelChips(filter, where, 283, geist));
+  assert.deepEqual(rows.map((row) => [leads[row.first], row.chips.map((c) => c.value)]), [
+    ["Status", ["blocked"]],
+    ["Kind", ["agent"]],
+    ["Space", ["sp-a", "sp-b", "sp-c"]],
+    ["", ["sp-d"]],
+  ]);
+  assert.deepEqual(expandedLeads([]), []);
 });

@@ -99,8 +99,8 @@ export function listView(category, snap, query, options = {}) {
   }
   // The previous place, left out by the Filter with nothing typed: listed
   // first anyway, so a blind ⌘E ⏎ still goes back (ADR 0003). Not a match.
-  const back = conditions.length && !query.trim() ? items.find((i) => !i.current) : null;
-  if (back && !meets(back)) rows.unshift({ item: back, hits: {}, pinned: true });
+  const previousPlace = conditions.length && !query.trim() ? items.find((i) => !i.current) : null;
+  if (previousPlace && !meets(previousPlace)) rows.unshift({ item: previousPlace, hits: {}, pinned: true });
   const selected = openingRow(rows);
   // Nothing typed, the row opened on is where Enter goes back to: say so,
   // unless it is only the first row because every row is where you are.

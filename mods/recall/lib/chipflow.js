@@ -4,7 +4,8 @@
 // (textwidth.js) and the panel's known width, and the drawing lays its
 // lines out from the same answer: what is drawn and what ↑ ↓ move between
 // are one layout. The mod's navigator and the site's demo both lay the
-// panel out with panelChips.
+// panel out with panelChips, and draw its rows with chipRows and
+// expandedLeads.
 //
 // Every length is in px as designed, for 13px text; the drawing scales
 // them as it scales everything else.
@@ -88,4 +89,30 @@ export function panelChips(filter, where, listWidth, metrics) {
     return expandedChips(expanded(filter, where).map((line) => line.chips.map((c) => c.label)), listWidth, metrics);
   }
   return [];
+}
+
+/**
+ * The chips grouped into the rows they are drawn in, by the lines `layout`
+ * (as panelChips returns it) puts them on, top to bottom: each row is
+ * { first, chips }, `first` being the index of its first chip. A line with
+ * no chip draws no row. Before the panel is laid out, every chip is on the
+ * top line.
+ */
+export function chipRows(chips, layout) {
+  const byLine = [];
+  chips.forEach((chip, i) => {
+    const line = layout?.[i]?.line ?? 0;
+    (byLine[line] ??= { first: i, chips: [] }).chips.push(chip);
+  });
+  return byLine.filter(Boolean);
+}
+
+/**
+ * What leads the expanded view's row that starts at each chip, for the
+ * lines expanded() returns, their chips in one list: a dimension's name at
+ * its first chip, which starts its first row, and nothing at the others, so
+ * the rows it wraps onto have an empty box.
+ */
+export function expandedLeads(lines) {
+  return lines.flatMap((line) => line.chips.map((_, i) => (i === 0 ? line.label : "")));
 }

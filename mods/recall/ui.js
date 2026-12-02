@@ -42,7 +42,7 @@ import { keyLabel } from "./lib/config.js";
 import {
   CLEAR_KEY, HERE, emptyText, expanded, filterFooter, menu, panelFooter, panelHint, picker, pills, placeholder, searchCount,
 } from "./lib/filter.js";
-import { CHIP, PANEL } from "./lib/chipflow.js";
+import { CHIP, chipRows, expandedLeads, PANEL } from "./lib/chipflow.js";
 import { fade } from "./lib/look.js";
 
 // Each category's rail label, header title and rail icon (icons/<icon>.svg).
@@ -504,12 +504,7 @@ function spacePicker(t, u, nav) {
  * `labelOf(line, i)`, the i-th chip being the first on it.
  */
 function chipLines(t, u, nav, chips, labelOf) {
-  const byLine = [];
-  chips.forEach((chip, i) => {
-    const line = nav.chips?.[i]?.line ?? 0;
-    (byLine[line] ??= { first: i, chips: [] }).chips.push(chip);
-  });
-  return byLine.filter(Boolean).map(({ first, chips: drawn }) => chipLine(t, u, labelOf(first), drawn));
+  return chipRows(chips, nav.chips).map(({ first, chips: drawn }) => chipLine(t, u, labelOf(first), drawn));
 }
 
 /** One line of the panel's laid-out chips, led by `label` in its box. */
@@ -549,9 +544,9 @@ function conditionChip(t, u, nav, c) {
  */
 function expandedView(t, u, nav) {
   const lines = expanded(nav.filter, whereOf(nav));
-  const chips = lines.flatMap((line) => line.chips.map((c) => ({ ...c, lineLabel: line.label })));
-  const body = v_flex().py(u(3)).gap(u(CHIP.lineGap)).children(chipLines(t, u, nav, chips.map((c) => conditionChip(t, u, nav, c)),
-    (i) => (i === 0 || chips[i - 1].dim !== chips[i].dim ? chips[i].lineLabel : "")));
+  const leads = expandedLeads(lines);
+  const chips = lines.flatMap((line) => line.chips.map((c) => conditionChip(t, u, nav, c)));
+  const body = v_flex().py(u(3)).gap(u(CHIP.lineGap)).children(chipLines(t, u, nav, chips, (i) => leads[i]));
   return panel(t, u, [body], panelHint(nav.filter, nav.category));
 }
 
@@ -586,9 +581,9 @@ function footer(t, u, nav) {
   const all = hints(nav);
   const tail = all.pop();
   // The tail is the Esc hint, and takes a click only while it reads "close":
-  // with a query typed it reads "clear", in the menu "back", and while
-  // searching it is Ctrl+C's.
-  const tailChip = nav.mode !== "searching" && !menuOpen(nav) && !picking(nav) && !expandedOpen(nav) && tail[1] === "close" ? escChip(tail) : chip(tail);
+  // with a query typed it reads "clear", in the Filter's panel "back" or
+  // "done", and while searching it is Ctrl+C's.
+  const tailChip = nav.mode !== "searching" && tail[1] === "close" ? escChip(tail) : chip(tail);
   return h_flex().h(u(28)).flex_none().px(u(14)).gap(u(14)).items_center().border_t(1).border_color(t.border).bg(t.chrome)
     .text_size(u(11)).overflow_hidden()
     .children([
