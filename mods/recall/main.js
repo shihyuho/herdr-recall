@@ -69,6 +69,16 @@ function fresh(open) {
   return open && typeof open.at === "number" && Date.now() - open.at < FRESH;
 }
 
+/** Puts `text` in a search field with its cursor at the end, where the next key types. */
+function fillInput(input, text) {
+  input.set_value(text);
+  try {
+    input.set_selected_range({ start: text.length, end: text.length });
+  } catch {
+    // An input that cannot place its cursor keeps it where set_value left it.
+  }
+}
+
 export default class Recall extends View {
   init(_props, cx) {
     const p = props() ?? {};
@@ -207,9 +217,10 @@ export default class Recall extends View {
     const spaceIds = spaces().map((s) => s.id);
     this.filter = { ...emptyFilter(), conditions: keptConditions(shared(FILTER), spaceIds.length ? spaceIds : null) };
     // Herdr sets an input's placeholder only when it is made: one input per
-    // text, and the one drawn is the one whose text fits the Filter now.
+    // text, and the one drawn is the one whose text fits the Filter now,
+    // kept conditions included, from the first frame.
     this.inputs = new Map(PLACEHOLDERS.map((text) => [text, this.newInput(text)]));
-    this.input = this.inputs.get(PLACEHOLDERS[0]);
+    this.input = this.inputs.get(searchPlaceholder(this));
     this.focusForMode();
     cx.timer.after(250, () => this.focusForMode());
 
@@ -222,6 +233,8 @@ export default class Recall extends View {
       this.keepLook(config);
       this.category = this.startCategory();
       this.at = null;
+      // The category decides whether the Filter shows, so the field may want the other placeholder.
+      this.syncInput();
       this.focusForMode();
       cx.notify();
     });
@@ -274,7 +287,7 @@ export default class Recall extends View {
   syncInput() {
     const next = this.inputs.get(searchPlaceholder(this));
     if (!next || next === this.input) return;
-    next.set_value(this.filter.mode === "picking" ? this.filter.pick.name : this.query);
+    fillInput(next, this.filter.mode === "picking" ? this.filter.pick.name : this.query);
     this.input = next;
     this.focusForMode();
   }
@@ -514,12 +527,7 @@ export default class Recall extends View {
   setQuery(query) {
     this.query = query;
     this.at = null;
-    this.input.set_value(query);
-    try {
-      this.input.set_selected_range({ start: query.length, end: query.length });
-    } catch {
-      // An input that cannot place its cursor keeps it where set_value left it.
-    }
+    fillInput(this.input, query);
   }
 
   /** Esc: leave the search, then clear the query, then close. */

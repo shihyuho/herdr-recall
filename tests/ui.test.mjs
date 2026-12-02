@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CATEGORY_IDS, DEFAULT_KEYS } from "../mods/recall/lib/config.js";
-import { emptyFilter, expanded, filterStep, HERE, picker } from "../mods/recall/lib/filter.js";
+import { emptyFilter, expanded, filterStep, HERE, keptConditions, picker } from "../mods/recall/lib/filter.js";
 import { expandedChips, pickerChips } from "../mods/recall/lib/chipflow.js";
 import { spaceNames } from "../mods/recall/lib/items.js";
 import { listView } from "../mods/recall/lib/listview.js";
@@ -466,6 +466,18 @@ test("with a Filter applied on All, the search field's placeholder says the sear
   assert.equal(plain, "Type to search");
   assert.equal(within, "Type to search these");
   assert.equal(searchPlaceholder({ category: "tabs", filter: { conditions: [blocked], mode: "none" } }), plain);
+});
+
+// The navigator draws the field this names from its first frame, so a Filter
+// kept from last time must already name "these", before any Filter event.
+test("opening on All with conditions kept from last time and nothing typed, the search field says the search is within them", () => {
+  const opening = (category, kept, spaceIds) => ({ category, query: "", filter: { ...emptyFilter(), conditions: keptConditions(kept, spaceIds) } });
+  const kept = [{ dim: "status", value: "blocked" }, { dim: "space", value: "sp-docs" }];
+  assert.equal(searchPlaceholder(opening("all", kept, ["sp-docs", "sp-shop"])), "Type to search these");
+  // Kept conditions that no longer apply leave no Filter, and the plain field.
+  assert.equal(searchPlaceholder(opening("all", [{ dim: "space", value: "sp-gone" }], ["sp-docs"])), "Type to search");
+  // Off All the kept conditions show no pills, so neither does the field say "these".
+  assert.equal(searchPlaceholder(opening("tabs", kept, ["sp-docs"])), "Type to search");
 });
 
 /** The footer's key chips, as [keys, what they do]. */
