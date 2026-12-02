@@ -148,6 +148,16 @@ export function actionFor(keys, keystroke) {
   return null;
 }
 
+const KEY_GLYPH = { enter: "⏎", escape: "esc", tab: "⇥", up: "↑", down: "↓", left: "←", right: "→", backspace: "⌫", space: "␣" };
+const MOD_GLYPH = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" };
+/** A keystroke as the footer names it: "shift-tab" → "⇧⇥". */
+export function keyLabel(keystroke) {
+  if (!keystroke) return "";
+  const parts = keystroke.split("-");
+  const key = parts.pop();
+  return parts.map((m) => MOD_GLYPH[m] ?? m).join("") + (KEY_GLYPH[key] ?? (key.length === 1 ? key.toUpperCase() : key));
+}
+
 /** The font family asked for, trimmed; null when none is: Recall then uses Herdr's interface font. */
 function normalizeFont(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;

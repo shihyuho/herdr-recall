@@ -100,7 +100,7 @@ function shown(category, snap, query = "", options = {}) {
     scroll: {}, input: {}, mode: "type", agentSort: "mru",
     widths: { name: 200, location: 120, folder: 160, branch: 80, status: 60 },
     resizing: null, keys: DEFAULT_KEYS, configError: null, scale: 1, query,
-    filter: { ...emptyFilter(), conditions: options.filter ?? [] },
+    filter: { ...emptyFilter(), conditions: options.conditions ?? [] },
   }, { view, loading: false });
 }
 
@@ -258,7 +258,7 @@ function filtered({ conditions = [], mode = "none", input = "type", query = "", 
     filterEvent(event) { this.filter = filterStep(this.filter, event, { query: this.query, category: this.category, spaces }).filter; },
     ...state,
   };
-  const view = listView(category, snap, query, { filter: nav.filter.conditions });
+  const view = listView(category, snap, query, { conditions: nav.filter.conditions });
   nav.rows = view.rows;
   return { nav, drawn: drawnElements(navigator(nav, { view, loading: false })) };
 }
@@ -584,7 +584,7 @@ const rulesOf = (row) => row.children.filter(Boolean).map((c) => drawnElements(c
   .filter((el) => el.styles.absolute && el.styles.bottom === 0 && el.styles.h === 1 && !el.children.length);
 
 test("the pinned row's name is drawn dimmer than the rows the Filter leaves: muted where they are in the foreground, and never semibold", () => {
-  const under = shown("all", town(), "", { filter: [working] });
+  const under = shown("all", town(), "", { conditions: [working] });
   const plain = shown("all", town(), "");
   const runs = (dialog, key) => untagged(rowOf(dialog, key)).flatMap((part) => part.runs);
   assert.deepEqual(runs(under, "pane:p-ref"), [["payments-api › refunds › ", "dim", false], ["nvim ledger.go", "muted", false]]);
@@ -596,7 +596,7 @@ test("the pinned row's name is drawn dimmer than the rows the Filter leaves: mut
 });
 
 test("a rule runs under the pinned row, inside its height, so the list's rows keep one height; no other row has one", () => {
-  const under = shown("all", town(), "", { filter: [working] });
+  const under = shown("all", town(), "", { conditions: [working] });
   const pinned = rowOf(under, "pane:p-ref");
   const [rule] = rulesOf(pinned);
   assert.ok(rule, "the pinned row draws a rule");

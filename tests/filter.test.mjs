@@ -5,7 +5,10 @@
 // or "expanded" while every condition shows as its own chip).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyFilter, expanded, filterStep, HERE, keptConditions, menu, picker, pills } from "../mods/recall/lib/filter.js";
+import {
+  emptyFilter, emptyText, expanded, filterFooter, filterStep, HERE, keptConditions, menu, panelFooter, panelHint, picker, pills, placeholder, PLACEHOLDERS, searchCount,
+} from "../mods/recall/lib/filter.js";
+import { normalizeKeys } from "../mods/recall/lib/config.js";
 
 /** The bound action a key stands for, as the navigator reads recall.json's defaults. */
 const ACTION = { "ctrl-f": "filter", "ctrl-u": "clear", backspace: "backspace", escape: "dismiss", tab: "next_category", enter: "select" };
@@ -490,4 +493,77 @@ test("a kept value that is not a list reads as no Filter", () => {
   for (const kept of [undefined, null, "blocked", 3, blocked, { conditions: [blocked] }]) {
     assert.deepEqual(keptConditions(kept, ["sp-docs"]), [], JSON.stringify(kept));
   }
+});
+
+// ── What the dialog says of the Filter: the mod's drawing and the site's demo both read it here ──
+
+const picking = (...conditions) => ({ conditions, mode: "picking", pick: { name: "", at: 0 } });
+
+test("the empty search field says the search is within the Filter while one is applied on All, and asks for a space's name while picking", () => {
+  assert.equal(placeholder(applied(), "all"), "Type to search");
+  assert.equal(placeholder(applied(blocked), "all"), "Type to search these");
+  assert.equal(placeholder(picking(blocked), "all"), "Space name");
+  assert.equal(placeholder(applied(blocked), "tabs"), "Type to search", "no pills off All");
+  assert.deepEqual(PLACEHOLDERS, ["Type to search", "Type to search these", "Space name"]);
+});
+
+test("the search field counts matches over the rows the Filter leaves once something is typed, and while picking matches over spaces", () => {
+  const view = { count: 3, total: 7 };
+  assert.equal(searchCount(applied(blocked), { category: "all", query: "", ...view }), "3");
+  assert.equal(searchCount(applied(blocked), { category: "all", query: "pay", ...view }), "3/7");
+  assert.equal(searchCount(applied(blocked), { category: "all", query: "  ", ...view }), "3", "only spaces typed");
+  assert.equal(searchCount(applied(), { category: "clues", query: "pay", count: 2, total: null }), "2", "no total");
+  const named = { conditions: [], mode: "picking", pick: { name: "o", at: 0 } };
+  assert.equal(searchCount(named, { category: "all", query: "pay", spaces: SPACES, ...view }), "2/5", "storefront and docs; the query's count waits");
+});
+
+test("an empty list says the conditions emptied it while a Filter is applied on All, and what was typed did when something was", () => {
+  assert.equal(emptyText(applied(blocked), "all", ""), "Nothing under these conditions");
+  assert.equal(emptyText(applied(blocked), "all", "zzz"), "Nothing matches under these conditions");
+  assert.equal(emptyText(applied(), "all", ""), "Nothing here yet");
+  assert.equal(emptyText(applied(), "all", "zzz"), "Nothing matches");
+  assert.equal(emptyText(applied(blocked), "tabs", "zzz"), "Nothing matches", "no Filter off All");
+});
+
+test("the panel under the header ends with a line saying what its keys do: the menu's, the picker's or the expanded view's", () => {
+  assert.equal(panelHint({ conditions: [], mode: "menu" }, "all"),
+    "A letter applies its option · ⇧ and a letter applies it and stays · / picks spaces by name · Esc changes nothing");
+  assert.equal(panelHint(picking(), "all"),
+    "Type part of a name · ⏎ applies the framed space and frames the next · ← → ↑ ↓ move · Esc goes back to your search");
+  assert.equal(panelHint({ conditions: [blocked], mode: "expanded", framed: blocked }, "all"),
+    "← → ↑ ↓ move · ⌫ removes the framed one · ⇧⌫ removes its line · ⌃F adds · / picks spaces · → past the last, Esc or typing goes back to your search");
+  assert.equal(panelHint(applied(blocked), "all"), null, "no panel");
+  assert.equal(panelHint({ conditions: [], mode: "menu" }, "tabs"), null, "the panel is All's");
+});
+
+/** Footer chips as the person reads them; `~` marks one a narrow footer may leave out. */
+const read = (chips) => chips.map(([keys, label, minor]) => `${minor ? "~" : ""}${keys} ${label}`);
+
+test("while the panel is open the footer names only its keys, by the keys they are bound to, Esc last", () => {
+  const keys = normalizeKeys(undefined);
+  assert.deepEqual(read(panelFooter({ conditions: [blocked], mode: "menu" }, "all", keys)),
+    ["a–z apply", "~⇧a–z apply, stay", "~/ space by name", "~x clear all", "esc back"]);
+  assert.deepEqual(read(panelFooter({ conditions: [], mode: "menu" }, "all", keys)),
+    ["a–z apply", "~⇧a–z apply, stay", "~/ space by name", "esc back"], "clear all only when something is applied");
+  assert.deepEqual(read(panelFooter(picking(), "all", keys)), ["type space name", "~←→↑↓ move", "⏎ apply, next", "esc done"]);
+  assert.deepEqual(read(panelFooter({ conditions: [blocked], mode: "expanded", framed: blocked }, "all", keys)),
+    ["←→↑↓ move", "⌫ remove", "~⇧⌫ remove line", "~⌃F add", "~/ space by name", "esc back"]);
+  const rebound = normalizeKeys({ dismiss: ["ctrl-g"], select: ["ctrl-j"], backspace: ["ctrl-h"], filter: ["alt-f"] });
+  assert.deepEqual(read(panelFooter({ conditions: [blocked], mode: "expanded", framed: blocked }, "all", rebound)),
+    ["←→↑↓ move", "⌃H remove", "~⇧⌃H remove line", "~⌥F add", "~/ space by name", "⌃G back"]);
+  assert.deepEqual(read(panelFooter(picking(), "all", rebound)), ["type space name", "~←→↑↓ move", "⌃J apply, next", "⌃G done"]);
+  assert.equal(panelFooter(applied(blocked), "all", keys), null, "no panel");
+  assert.equal(panelFooter({ conditions: [], mode: "menu" }, "tabs", keys), null, "the panel is All's");
+});
+
+test("on All the footer offers ⌃F, and with pills and nothing typed ← to edit them, ⌫ to remove one and ⌃U to clear them", () => {
+  const keys = normalizeKeys(undefined);
+  const footer = (filter, more = {}) => read(filterFooter(filter, { category: "all", query: "", navigation: false, keys, ...more }));
+  assert.deepEqual(footer(applied()), ["~⌃F filter"]);
+  assert.deepEqual(footer(applied(blocked)), ["~⌃F filter", "~← edit", "~⌫ remove", "~⌃U clear all"]);
+  assert.deepEqual(footer(applied(blocked), { query: "cart" }), ["~⌃F filter"]);
+  assert.deepEqual(footer(applied(blocked), { query: "cart", navigation: true }), ["~⌃F filter", "~← edit"], "navigation has no cursor");
+  assert.deepEqual(footer(applied(blocked), { keys: normalizeKeys({ filter: ["alt-f"], clear: ["ctrl-k"] }) }),
+    ["~⌥F filter", "~← edit", "~⌫ remove", "~⌃K clear all"]);
+  assert.deepEqual(footer(applied(blocked), { category: "tabs" }), [], "the Filter is All's");
 });

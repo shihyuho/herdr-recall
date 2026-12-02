@@ -15,7 +15,7 @@
 //   (default true).
 // - options.clueData: the clues read so far for Clues
 //   ({ paneState, content, procs, listeners }, see clues.js).
-// - options.filter: All's Filter, its conditions as [{ dim, value }]
+// - options.conditions: All's Filter's conditions, as [{ dim, value }]
 //   (see filter.js). All lists only the rows it leaves, before the query;
 //   other categories ignore it. A "here" condition is the space you are in
 //   as this list is built (snap.focused.space), so it follows you.
@@ -84,7 +84,7 @@ export function listView(category, snap, query, options = {}) {
     return { rows, count: rows.length, total: null, selected: openingRow(rows), label, fitTo: rows.map((r) => r.item) };
   }
   const items = buildItems(category, snap, { agentSort: options.agentSort });
-  const conditions = category === "all" ? options.filter ?? [] : [];
+  const conditions = category === "all" ? options.conditions ?? [] : [];
   // "Here" is the space you are in as this list is built, so it follows
   // you. The rows and the pinned row below are checked the same way.
   const here = snap.focused?.space ?? null;

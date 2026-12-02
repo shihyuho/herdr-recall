@@ -4,7 +4,7 @@
 // which is what moving the frame a line up or down needs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { expandedChips, flowChips, pickerChips } from "../mods/recall/lib/chipflow.js";
+import { expandedChips, flowChips, panelChips, pickerChips } from "../mods/recall/lib/chipflow.js";
 import { metricsFor } from "../mods/recall/lib/textwidth.js";
 
 test("chips fill a line left to right, gap between them, and one that does not fit starts the next line at the left", () => {
@@ -42,4 +42,17 @@ test("the expanded view starts each dimension on a line of its own and wraps wit
   assert.deepEqual(chips.map((c) => c.line), [0, 0, 1, 1, 1, 2, 3]);
   assert.deepEqual(chips.map((c) => c.mid), [31, 99, 31, 99, 167, 31, 31]);
   assert.deepEqual(expandedChips([], 283, geist), []);
+});
+
+test("the panel's chips are the picker's spaces while picking, the expanded view's conditions while expanded, and none otherwise", () => {
+  // Four spaces named "mmmm": the same 62px chips in the same 198px room, three to a line.
+  const geist = metricsFor(null);
+  const where = { spaces: ["sp-a", "sp-b", "sp-c", "sp-d"].map((id) => ({ id, name: "mmmm" })), here: null };
+  const spaces = where.spaces.map(({ id }) => ({ dim: "space", value: id }));
+  const agent = { dim: "kind", value: "agent" };
+  const lines = (filter) => panelChips(filter, where, 283, geist).map((c) => c.line);
+  assert.deepEqual(lines({ conditions: [], mode: "picking", pick: { name: "", at: 0 } }), [0, 0, 0, 1]);
+  assert.deepEqual(lines({ conditions: [...spaces, agent], mode: "expanded", framed: agent }), [0, 1, 1, 1, 2], "Kind first, then Space");
+  assert.deepEqual(lines({ conditions: [...spaces, agent], mode: "menu" }), []);
+  assert.deepEqual(lines({ conditions: [...spaces, agent], mode: "none" }), []);
 });

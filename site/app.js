@@ -9,8 +9,11 @@ import { listView } from "./lib/listview.js";
 import { segments } from "./lib/fuzzy.js";
 import { location } from "./lib/columns.js";
 import { STATUS_WORD, spaceNames } from "./lib/items.js";
-import { CLEAR_KEY, emptyFilter, expanded, filterStep, keptConditions, menu, picker, pills } from "./lib/filter.js";
-import { expandedChips, pickerChips } from "./lib/chipflow.js";
+import {
+  CLEAR_KEY, emptyFilter, emptyText, expanded, filterFooter, filterStep, keptConditions, menu, panelFooter, panelHint, picker, pills,
+  placeholder, searchCount,
+} from "./lib/filter.js";
+import { panelChips } from "./lib/chipflow.js";
 import { metricsFor } from "./lib/textwidth.js";
 import { actionFor, normalizeKeys } from "./lib/config.js";
 import { createWorld, focusPane, targetPane, tryFilter, SPACE_COLORS } from "./world.js";
@@ -190,7 +193,7 @@ if (dlg) {
   const tableEl = $(".dlg-table");
 
   const view = () => listView(state.category, state.snap, state.query, {
-    agentSort: state.agentSort, clueData: state.clueData, filter: state.filter.conditions,
+    agentSort: state.agentSort, clueData: state.clueData, conditions: state.filter.conditions,
   });
 
   /* ----- All's Filter: lib/filter.js decides, as in main.js; this only applies it ----- */
@@ -207,13 +210,7 @@ if (dlg) {
    * lines ↑ ↓ move between are the lines a visitor sees.
    */
   function layoutChips() {
-    const width = tableEl.clientWidth;
-    const metrics = metricsFor(getComputedStyle(dlg).fontFamily);
-    if (state.filter.mode === "picking") return pickerChips(picker(state.filter, where().spaces).spaces.map((s) => s.name), width, metrics);
-    if (state.filter.mode === "expanded") {
-      return expandedChips(expanded(state.filter, where()).map((line) => line.chips.map((c) => c.label)), width, metrics);
-    }
-    return [];
+    return panelChips(state.filter, where(), tableEl.clientWidth, metricsFor(getComputedStyle(dlg).fontFamily));
   }
 
   const filterContext = () => ({ query: state.query, category: state.category, spaces: where().spaces, chips: layoutChips(), navigation: false });
@@ -252,12 +249,11 @@ if (dlg) {
     const picking = mode("picking");
     const shown = pills(state.filter, c, where());
     for (const m of ["menu", "picking", "expanded"]) dlg.classList.toggle(`f-${m}`, mode(m));
-    input.placeholder = picking ? "Space name" : shown.length ? "Type to search these" : "Type to search";
+    input.placeholder = placeholder(state.filter, c);
     // While picking, the field holds a space's name; the query waits as it was.
     const value = picking ? state.filter.pick.name : state.query;
     if (input.value !== value) input.value = value;
-    countEl.textContent = picking ? picker(state.filter, where().spaces).count
-      : state.query.trim() && v.total !== null ? `${v.count}/${v.total}` : String(v.count);
+    countEl.textContent = searchCount(state.filter, { category: c, query: state.query, spaces: where().spaces, count: v.count, total: v.total });
     pillsEl.innerHTML = shown.map((p) => `<span class="pill" data-pill="${p.dim}" title="${esc(p.tip)}"><span>${esc(p.text)}</span>`
       + `<button type="button" tabindex="-1" data-remove="${p.dim}" aria-label="Remove ${esc(p.tip)}">×</button></span>`).join("")
       + (picking ? `<span class="pill pending">in…</span>` : "");
@@ -268,13 +264,11 @@ if (dlg) {
     }
 
     if (!v.rows.length) {
-      const msg = shown.length ? (state.query ? "Nothing matches under these conditions" : "Nothing under these conditions")
-        : state.query ? "Nothing matches" : "Nothing here yet";
-      rowsEl.innerHTML = `<div class="dlg-empty">${msg}</div>`;
+      rowsEl.innerHTML = `<div class="dlg-empty">${esc(emptyText(state.filter, c, state.query))}</div>`;
     } else {
       rowsEl.innerHTML = v.rows.map((r, i) => rowHtml(r, i)).join("");
     }
-    footEl.innerHTML = hints(shown.length > 0).map(([k, l, cls]) => `<span class="k ${cls ?? ""}"><span>${esc(k)}</span>${esc(l)}</span>`).join("");
+    footEl.innerHTML = hints().map(([k, l, cls]) => `<span class="k ${cls ?? ""}"><span>${esc(k)}</span>${esc(l)}</span>`).join("");
     drawPanel();
     scrollToSelected();
   }
@@ -283,7 +277,8 @@ if (dlg) {
 
   /** A line of the panel: its dimension's name in its box, then its chips. */
   const panelLine = (label, chips, cls) => `<div class="fp-line ${cls}"><b>${esc(label)}</b><div class="fp-chips">${chips.join("")}</div></div>`;
-  const panelHint = (text) => `<div class="fp-hint">${esc(text)}</div>`;
+  /** The line the panel ends with, saying what its keys do. */
+  const hintLine = () => `<div class="fp-hint">${esc(panelHint(state.filter, state.category))}</div>`;
 
   /** Chips by the lines chipflow.js worked out for them, not wrapped by the browser. */
   function chipLines(chips, layout, labelOf) {
@@ -306,7 +301,7 @@ if (dlg) {
       d.pick ? option({ key: d.pick.key, label: d.pick.label, pressed: false, data: `data-pick="1"` }) : "",
     ], "wraps"));
     if (clear) lines.push(panelLine("", [option({ key: CLEAR_KEY, label: "clear all", pressed: false, data: `data-clear="1"` })], "wraps"));
-    return lines.join("") + panelHint("A letter applies its option · ⇧ and a letter applies it and stays · / picks spaces by name · Esc changes nothing");
+    return lines.join("") + hintLine();
   }
 
   function pickerHtml() {
@@ -316,7 +311,7 @@ if (dlg) {
     const lines = spaces.length
       ? chipLines(spaces.map(chip), layoutChips(), (i) => (i === 0 ? "Space" : ""))
       : panelLine("Space", [`<span class="fp-none">No space by that name</span>`], "laid");
-    return lines + panelHint("Type part of a name · ⏎ applies the framed space and frames the next · ← → ↑ ↓ move · Esc goes back to your search");
+    return lines + hintLine();
   }
 
   function expandedHtml() {
@@ -324,7 +319,7 @@ if (dlg) {
     const html = chips.map((c) => `<button type="button" tabindex="-1" class="fc on${c.framed ? " framed" : ""}" `
       + `data-chip-dim="${c.dim}" data-chip-value="${esc(c.value)}">${esc(c.label)}</button>`);
     return chipLines(html, layoutChips(), (i) => (i === 0 || chips[i - 1].dim !== chips[i].dim ? chips[i].lineLabel : ""))
-      + panelHint("← → ↑ ↓ move · ⌫ removes the framed one · ⇧⌫ removes its line · ⌃F adds · / picks spaces · → past the last, Esc or typing goes back to your search");
+      + hintLine();
   }
 
   /** The panel, drawn over the top of the list, while the Filter is in one of its modes. */
@@ -373,23 +368,18 @@ if (dlg) {
     return item.crumb ? highlighted(item.crumb.replace(/ › $/u, ""), hits.where, "sub") : "";
   }
 
-  /** The keys worth knowing now, as ui.js lists them: [keys, what they do, class]. */
-  function hints(applied) {
-    if (mode("menu")) {
-      const clear = applied ? [[CLEAR_KEY, "clear all", "opt"]] : [];
-      return [["a–z", "apply"], ["⇧a–z", "apply, stay", "opt"], ["/", "space by name", "opt"], ...clear, ["esc", "back", "end"]];
-    }
-    if (mode("picking")) return [["type", "space name"], ["←→↑↓", "move", "opt"], ["⏎", "apply, next"], ["esc", "done", "end"]];
-    if (mode("expanded")) {
-      return [["←→↑↓", "move"], ["⌫", "remove"], ["⇧⌫", "remove line", "opt"], ["⌃F", "add", "opt"], ["/", "space by name", "opt"], ["esc", "back", "end"]];
-    }
+  /**
+   * The keys worth knowing now, as ui.js lists them: [keys, what they do,
+   * class], "opt" on one a phone's footer leaves out, "end" on the last.
+   */
+  function hints() {
+    const classed = ([k, l, minor]) => [k, l, minor ? "opt" : ""];
+    const panelKeys = panelFooter(state.filter, state.category, KEYS);
+    if (panelKeys) return panelKeys.map((h, i) => (i === panelKeys.length - 1 ? [h[0], h[1], "end"] : classed(h)));
     const out = [["⏎", "open"], ["↑↓", "move"], ["⇥", "category", "opt"]];
     if (state.category === "agents") out.push(["⌃S", "sort", "opt"]);
     if (state.category === "clues") out.push([".", "buffers", "opt"], ["cmd ssh file term port pid", "prefixes", "opt"]);
-    if (state.category === "all") {
-      out.push(["⌃F", "filter", "opt"]);
-      if (applied && !state.query) out.push(["←", "edit", "opt"], ["⌫", "remove", "opt"], ["⌃U", "clear all", "opt"]);
-    }
+    out.push(...filterFooter(state.filter, { category: state.category, query: state.query, navigation: false, keys: KEYS }).map(classed));
     out.push(["esc", state.query ? "clear" : "close", "end"]);
     return out;
   }

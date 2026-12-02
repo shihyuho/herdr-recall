@@ -824,7 +824,7 @@ const left = (view) => view.rows.filter((r) => !r.pinned).map((r) => r.item.key)
 const pinnedKeys = (view) => view.rows.filter((r) => r.pinned).map((r) => r.item.key);
 
 test("All under a Status condition keeps the rows with that status of their own, in the untyped order; the total counts them", () => {
-  const view = listView("all", town(), "", { filter: [status("working")] });
+  const view = listView("all", town(), "", { conditions: [status("working")] });
   assert.deepEqual(left(view), ["agent:t-cart", "agent:t-plan", "tab:tb-checkout", "space:sp-web", "space:sp-infra"]);
   assert.equal(view.count, 5);
   assert.equal(view.total, 5);
@@ -833,7 +833,7 @@ test("All under a Status condition keeps the rows with that status of their own,
 test("a row with no status of its own passes no Status condition, whatever its tab or space holds", () => {
   // p-cartsh sits in the working checkout tab, in the working storefront space.
   const all = [status("blocked"), status("done"), status("working"), status("idle")];
-  const view = listView("all", town(), "", { filter: all });
+  const view = listView("all", town(), "", { conditions: all });
   for (const bare of ["pane:p-ref", "pane:p-dev", "pane:p-cartsh", "pane:p-readme", "pane:p-tf"]) {
     assert.equal(left(view).includes(bare), false, bare);
   }
@@ -841,13 +841,13 @@ test("a row with no status of its own passes no Status condition, whatever its t
 });
 
 test("All under a Kind condition keeps the rows of that kind", () => {
-  assert.deepEqual(left(listView("all", town(), "", { filter: [kind("tab")] })), ["tab:tb-checkout", "tab:tb-guides"]);
+  assert.deepEqual(left(listView("all", town(), "", { conditions: [kind("tab")] })), ["tab:tb-checkout", "tab:tb-guides"]);
 });
 
 test("conditions in one dimension keep a row that meets any of them; conditions in different dimensions must all be met", () => {
-  const either = listView("all", town(), "", { filter: [status("blocked"), status("done")] });
+  const either = listView("all", town(), "", { conditions: [status("blocked"), status("done")] });
   assert.deepEqual(left(either), ["agent:t-hooks", "agent:t-guide", "tab:tb-guides", "space:sp-api"]);
-  const both = listView("all", town(), "", { filter: [status("blocked"), kind("agent"), status("done")] });
+  const both = listView("all", town(), "", { conditions: [status("blocked"), kind("agent"), status("done")] });
   assert.deepEqual(left(both), ["agent:t-hooks", "agent:t-guide"]);
   assert.equal(both.total, 2);
 });
@@ -855,21 +855,21 @@ test("conditions in one dimension keep a row that meets any of them; conditions 
 test("typed inside a Filter: the query searches only what the Filter leaves, in the two tiers, and reads n/total against it", () => {
   // `ng` is unbroken in "fix cart rounding" (the agent, and checkout's pane list),
   // scattered in "plan redis upgrade", and scattered in refunds' pane, which has no status.
-  const view = listView("all", town(), "ng", { filter: [status("working")] });
+  const view = listView("all", town(), "ng", { conditions: [status("working")] });
   assert.deepEqual(keys(view), ["agent:t-cart", "tab:tb-checkout", "agent:t-plan"]);
   assert.equal(view.count, 3);
   assert.equal(view.total, 5);
 });
 
 test("a Filter and a query that matches nothing: no rows, and no row offering Clues", () => {
-  const view = listView("all", town(), "zzz", { filter: [kind("tab")] });
+  const view = listView("all", town(), "zzz", { conditions: [kind("tab")] });
   assert.deepEqual(keys(view), []);
   assert.equal(view.count, 0);
   assert.equal(view.total, 2);
 });
 
 test("a Filter that leaves nothing else: the pinned previous place is the only row, and the count and the total read 0", () => {
-  const view = listView("all", town(), "", { filter: [status("idle"), kind("tab")] });
+  const view = listView("all", town(), "", { conditions: [status("idle"), kind("tab")] });
   assert.deepEqual(keys(view), ["pane:p-ref"]);
   assert.deepEqual(pinnedKeys(view), ["pane:p-ref"]);
   assert.equal(view.selected, 0);
@@ -880,14 +880,14 @@ test("a Filter that leaves nothing else: the pinned previous place is the only r
 test("the columns fit what All lists without the Filter, so applying one does not move them", () => {
   const snap = town();
   const fits = (view) => view.fitTo.map((i) => i.key).sort();
-  assert.deepEqual(fits(listView("all", snap, "", { filter: [kind("space")] })), fits(listView("all", snap, "")));
-  assert.deepEqual(fits(listView("all", snap, "plan", { filter: [status("done")] })), fits(listView("all", snap, "")));
+  assert.deepEqual(fits(listView("all", snap, "", { conditions: [kind("space")] })), fits(listView("all", snap, "")));
+  assert.deepEqual(fits(listView("all", snap, "plan", { conditions: [status("done")] })), fits(listView("all", snap, "")));
 });
 
 test("only All takes a Filter: every other category lists what it lists without one", () => {
   for (const category of ["spaces", "tabs", "panes", "agents"]) {
     const without = listView(category, town(), "");
-    const under = listView(category, town(), "", { filter: [status("blocked"), kind("tab")] });
+    const under = listView(category, town(), "", { conditions: [status("blocked"), kind("tab")] });
     assert.deepEqual(keys(under), keys(without), category);
     assert.equal(under.total, without.total, category);
   }
@@ -899,36 +899,36 @@ const space = (value) => ({ dim: "space", value });
 const here = space(HERE);
 
 test("All under a Space condition keeps the rows that live in that space, the space's own row included", () => {
-  const view = listView("all", town(), "", { filter: [space("sp-api")] });
+  const view = listView("all", town(), "", { conditions: [space("sp-api")] });
   assert.deepEqual(left(view), ["pane:p-ref", "agent:t-hooks", "space:sp-api"]);
   assert.equal(view.total, 3);
 });
 
 test("several Space conditions keep the rows in any of those spaces; with another dimension, both must hold", () => {
-  const either = listView("all", town(), "", { filter: [space("sp-api"), space("sp-docs")] });
+  const either = listView("all", town(), "", { conditions: [space("sp-api"), space("sp-docs")] });
   assert.deepEqual(left(either), ["pane:p-ref", "agent:t-hooks", "agent:t-guide", "pane:p-readme", "tab:tb-guides", "space:sp-api"]);
-  const agentsThere = listView("all", town(), "", { filter: [space("sp-api"), kind("agent"), space("sp-docs")] });
+  const agentsThere = listView("all", town(), "", { conditions: [space("sp-api"), kind("agent"), space("sp-docs")] });
   assert.deepEqual(left(agentsThere), ["agent:t-hooks", "agent:t-guide"]);
 });
 
 test("a linked worktree is its own space: its main checkout's condition leaves it out, and its own keeps only it", () => {
   const snap = town();
   snap.worktrees = new Map([["sp-infra", { linked: true, main: "sp-docs", repo: "docs", branch: "feat" }]]);
-  assert.deepEqual(left(listView("all", snap, "", { filter: [space("sp-docs")] })), ["agent:t-guide", "pane:p-readme", "tab:tb-guides"]);
-  assert.deepEqual(left(listView("all", snap, "", { filter: [space("sp-infra")] })), ["agent:t-plan", "pane:p-tf", "space:sp-infra"]);
+  assert.deepEqual(left(listView("all", snap, "", { conditions: [space("sp-docs")] })), ["agent:t-guide", "pane:p-readme", "tab:tb-guides"]);
+  assert.deepEqual(left(listView("all", snap, "", { conditions: [space("sp-infra")] })), ["agent:t-plan", "pane:p-tf", "space:sp-infra"]);
 });
 
 test("here keeps the rows of the space you are in, and the same condition follows you to another space", () => {
   const snap = town();
-  assert.deepEqual(left(listView("all", snap, "", { filter: [here] })), [
+  assert.deepEqual(left(listView("all", snap, "", { conditions: [here] })), [
     "agent:t-cart", "pane:p-dev", "agent:t-review", "pane:p-cartsh", "tab:tb-checkout", "space:sp-web",
   ]);
   snap.focused = { space: "sp-infra", tab: "tb-tf", pane: "p-tf", terminal: "t-tf", shown: null, agent: null, cwd: "/srv/infra" };
-  assert.deepEqual(left(listView("all", snap, "", { filter: [here] })), ["agent:t-plan", "pane:p-tf", "space:sp-infra"]);
+  assert.deepEqual(left(listView("all", snap, "", { conditions: [here] })), ["agent:t-plan", "pane:p-tf", "space:sp-infra"]);
 });
 
 test("here is one more space among the Space conditions, and another dimension still has to hold", () => {
-  assert.deepEqual(left(listView("all", town(), "", { filter: [here, space("sp-api"), status("working")] })), [
+  assert.deepEqual(left(listView("all", town(), "", { conditions: [here, space("sp-api"), status("working")] })), [
     "agent:t-cart", "tab:tb-checkout", "space:sp-web",
   ]);
 });
@@ -937,9 +937,9 @@ test("here is one more space among the Space conditions, and another dimension s
 // checked against the same conditions, "here" resolved the same way.
 test("a Space condition that leaves the previous place out pins it first; here does too", () => {
   // town(): you are in storefront; before it you were in refunds' pane, in payments-api.
-  for (const filter of [[space("sp-web")], [here]]) {
-    const view = listView("all", town(), "", { filter });
-    assert.deepEqual(pinnedKeys(view), ["pane:p-ref"], JSON.stringify(filter));
+  for (const conditions of [[space("sp-web")], [here]]) {
+    const view = listView("all", town(), "", { conditions });
+    assert.deepEqual(pinnedKeys(view), ["pane:p-ref"], JSON.stringify(conditions));
     assert.equal(view.rows[view.selected].item.key, "pane:p-ref");
   }
 });
@@ -949,7 +949,7 @@ test("when the previous place is in the space you are in, here leaves it in and 
   const snap = town();
   snap.history = mru.record(snap.history, { space: "sp-web", tab: "tb-dev", pane: "p-dev", agent: null }, 2500);
   snap.history = mru.record(snap.history, { space: "sp-web", tab: "tb-checkout", pane: "p-cart", agent: "t-cart" }, 3500);
-  const view = listView("all", snap, "", { filter: [here] });
+  const view = listView("all", snap, "", { conditions: [here] });
   assert.deepEqual(pinnedKeys(view), []);
   assert.equal(view.rows[view.selected].item.key, "pane:p-dev");
   assert.equal(view.rows.filter((r) => r.item.key === "pane:p-dev").length, 1, "listed once");
@@ -1000,7 +1000,7 @@ test("All, typed or not: where you are is the agent, its tab's row and its space
 
 test("a Filter that leaves the previous place out, nothing typed: that row comes first, pinned, previous and selected, outside the count and the total", () => {
   // town(): the previous place is refunds' pane, which has no status of its own.
-  const view = listView("all", town(), "", { filter: [status("working")] });
+  const view = listView("all", town(), "", { conditions: [status("working")] });
   assert.deepEqual(keys(view), ["pane:p-ref", "agent:t-cart", "agent:t-plan", "tab:tb-checkout", "space:sp-web", "space:sp-infra"]);
   assert.deepEqual(pinnedKeys(view), ["pane:p-ref"]);
   assert.deepEqual(previousKeys(view), ["pane:p-ref"]);
@@ -1011,7 +1011,7 @@ test("a Filter that leaves the previous place out, nothing typed: that row comes
 
 test("the pinned row is the previous place itself: opening it goes there, as its row does without a Filter", () => {
   const snap = town();
-  const pinned = listView("all", snap, "", { filter: [kind("agent")] }).rows[0];
+  const pinned = listView("all", snap, "", { conditions: [kind("agent")] }).rows[0];
   const unfiltered = listView("all", snap, "");
   assert.equal(pinned.pinned, true);
   assert.deepEqual(pinned.item, unfiltered.rows[unfiltered.selected].item);
@@ -1020,16 +1020,16 @@ test("the pinned row is the previous place itself: opening it goes there, as its
 
 test("typing removes the pinned row, and clearing the query brings it back", () => {
   // `ng` matches refunds' pane by scattered letters, but under the Filter only working rows count.
-  const typed = listView("all", town(), "ng", { filter: [status("working")] });
+  const typed = listView("all", town(), "ng", { conditions: [status("working")] });
   assert.deepEqual(pinnedKeys(typed), []);
   assert.equal(keys(typed).includes("pane:p-ref"), false);
-  assert.deepEqual(pinnedKeys(listView("all", town(), "", { filter: [status("working")] })), ["pane:p-ref"]);
-  assert.deepEqual(pinnedKeys(listView("all", town(), "   ", { filter: [status("working")] })), ["pane:p-ref"], "only spaces is nothing typed");
+  assert.deepEqual(pinnedKeys(listView("all", town(), "", { conditions: [status("working")] })), ["pane:p-ref"]);
+  assert.deepEqual(pinnedKeys(listView("all", town(), "   ", { conditions: [status("working")] })), ["pane:p-ref"], "only spaces is nothing typed");
 });
 
 test("when the previous place passes the Filter there is no pinned row, and it opens on that place as an unfiltered open does", () => {
   const snap = town();
-  const view = listView("all", snap, "", { filter: [kind("pane")] });
+  const view = listView("all", snap, "", { conditions: [kind("pane")] });
   const unfiltered = listView("all", snap, "");
   assert.deepEqual(pinnedKeys(view), []);
   // refunds' pane was focused after dev-server's; the others never were.
@@ -1042,7 +1042,7 @@ test("when the previous place passes the Filter there is no pinned row, and it o
 
 test("with no previous place there is no pinned row, even when the Filter leaves out where you are", () => {
   assert.deepEqual(keys(listView("all", alone(), "")), ["pane:p-only"], "All lists only where you are");
-  const view = listView("all", alone(), "", { filter: [status("blocked")] });
+  const view = listView("all", alone(), "", { conditions: [status("blocked")] });
   assert.deepEqual(keys(view), []);
   assert.equal(view.count, 0);
 });
@@ -1050,10 +1050,10 @@ test("with no previous place there is no pinned row, even when the Filter leaves
 test("with no Filter no row is pinned, in any category; other categories pin nothing under All's Filter either", () => {
   for (const category of ["all", "spaces", "tabs", "panes", "agents"]) {
     assert.deepEqual(pinnedKeys(listView(category, town(), "")), [], category);
-    assert.deepEqual(pinnedKeys(listView(category, town(), "", { filter: [] })), [], category);
+    assert.deepEqual(pinnedKeys(listView(category, town(), "", { conditions: [] })), [], category);
   }
   for (const category of ["spaces", "tabs", "panes", "agents"]) {
-    assert.deepEqual(pinnedKeys(listView(category, town(), "", { filter: [status("idle"), kind("tab")] })), [], category);
+    assert.deepEqual(pinnedKeys(listView(category, town(), "", { conditions: [status("idle"), kind("tab")] })), [], category);
   }
 });
 

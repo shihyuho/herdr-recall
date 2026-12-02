@@ -5,10 +5,9 @@
 // column. A name is followed by a `previous` tag on the row Enter goes
 // back to and a `current` tag where you are. A pinned row (the previous
 // place, kept first though All's Filter leaves it out) has a quieter name
-// and a rule under it. Each column is as wide as
-// what the category lists needs
-// (nav.widths, from lib/columns.js). Dragging the edge left of a head sets
-// that column's width (a double-click on it lets it fit again). A
+// and a rule under it. Each column is as wide as what the category lists
+// needs (nav.widths, from lib/columns.js). Dragging the edge left of a head
+// sets that column's width (a double-click on it lets it fit again). A
 // one-line footer under them names the keys. On All, the Filter shows as
 // pills in the search field, and its menu, its space picker, or its
 // expanded view of every condition, over the top of the list.
@@ -39,7 +38,10 @@ import {
   CELL_TEXT, HEAD_TEXT, LAYOUT, NAME_GAP, NESTED_INDENT, STATUS_TEXT, headLabel, location, shownColumns,
 } from "./lib/columns.js";
 import { STATUS_WORD } from "./lib/items.js";
-import { CLEAR_KEY, HERE, expanded, menu, picker, pills } from "./lib/filter.js";
+import { keyLabel } from "./lib/config.js";
+import {
+  CLEAR_KEY, HERE, emptyText, expanded, filterFooter, menu, panelFooter, panelHint, picker, pills, placeholder, searchCount,
+} from "./lib/filter.js";
 import { CHIP, PANEL } from "./lib/chipflow.js";
 import { fade } from "./lib/look.js";
 
@@ -110,16 +112,6 @@ function titleHits(item, hits) {
   return Array.from({ length: item.excerpt[1] - item.excerpt[0] }, (_, i) => item.excerpt[0] + i);
 }
 
-const KEY_GLYPH = { enter: "⏎", escape: "esc", tab: "⇥", up: "↑", down: "↓", left: "←", right: "→", backspace: "⌫", space: "␣" };
-const MOD_GLYPH = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" };
-/** "shift-tab" → "⇧⇥". */
-export function keyLabel(keystroke) {
-  if (!keystroke) return "";
-  const parts = keystroke.split("-");
-  const key = parts.pop();
-  return parts.map((m) => MOD_GLYPH[m] ?? m).join("") + (KEY_GLYPH[key] ?? (key.length === 1 ? key.toUpperCase() : key));
-}
-
 // ── header ────────────────────────────────────────────────────────────────
 
 /**
@@ -138,9 +130,6 @@ export const PILLS_CONTEXT = "RecallPills";
 export const PICK_CONTEXT = "RecallPicking";
 export const PICK_EMPTY_CONTEXT = "RecallPickingEmpty";
 
-/** Every text the empty search field can say. */
-export const SEARCH_PLACEHOLDERS = ["Type to search", "Type to search these", "Space name"];
-
 /** The picker shows only on All, while the Filter is picking spaces. */
 const picking = (nav) => nav.category === "all" && nav.filter.mode === "picking";
 
@@ -148,14 +137,13 @@ const picking = (nav) => nav.category === "all" && nav.filter.mode === "picking"
 const whereOf = (nav) => ({ spaces: nav.spaces ?? [], here: nav.here ?? null });
 
 /**
- * What the empty search field says: that the search is within the Filter
- * while one is applied, and that it wants a space's name while picking.
- * Herdr sets an input's placeholder only when the input is made, so the
- * navigator keeps one input per text and draws the one this names.
+ * What the empty search field says (lib/filter.js's placeholder). Herdr
+ * sets an input's placeholder only when the input is made, so the
+ * navigator keeps one input per text (PLACEHOLDERS) and draws the one this
+ * names.
  */
 export function searchPlaceholder(nav) {
-  if (picking(nav)) return SEARCH_PLACEHOLDERS[2];
-  return SEARCH_PLACEHOLDERS[pills(nav.filter, nav.category).length ? 1 : 0];
+  return placeholder(nav.filter, nav.category);
 }
 
 function typeChip(t, u, label) {
@@ -221,8 +209,7 @@ function fieldContext(nav, shown) {
 function header(t, u, nav, view) {
   const label = view.label;
   // While picking, the field holds a space's name, and the count is the spaces it matches.
-  const count = picking(nav) ? picker(nav.filter, whereOf(nav).spaces).count
-    : nav.query.trim() && view.total !== null ? `${view.count}/${view.total}` : String(view.count);
+  const count = searchCount(nav.filter, { category: nav.category, query: nav.query, spaces: whereOf(nav).spaces, count: view.count, total: view.total });
   const shown = pills(nav.filter, nav.category, whereOf(nav));
   const context = fieldContext(nav, shown);
   const search = h_flex().flex_1().h(u(30)).px(u(10)).gap(u(8)).items_center().rounded(u(8)).border_1()
@@ -387,10 +374,7 @@ function row(t, u, nav, { item, hits, previous, pinned }, on) {
 function list(t, u, nav, loading) {
   const rows = nav.rows;
   if (!rows.length) {
-    const under = pills(nav.filter, nav.category).length > 0;
-    const msg = loading ? "Reading panes…"
-      : under ? (nav.query ? "Nothing matches under these conditions" : "Nothing under these conditions")
-        : nav.query ? "Nothing matches" : "Nothing here yet";
+    const msg = loading ? "Reading panes…" : emptyText(nav.filter, nav.category, nav.query);
     return v_flex().size_full().items_center().justify_center().text_color(t.dim).child(msg);
   }
   // A virtual list, not uniform_list: only it takes the scroll handle that
@@ -477,7 +461,7 @@ function filterMenu(t, u, nav) {
     d.pick ? menuOption(t, u, nav, { id: `recall-option-${d.id}-pick`, key: d.pick.key, label: d.pick.label, pressed: false, event: { on: "pick" } }) : null,
   ].filter(Boolean)));
   if (clear) lines.push(panelLine(t, u, "", [menuOption(t, u, nav, { id: "recall-option-clear", key: CLEAR_KEY, label: "clear all", pressed: false, event: { on: "clear" } })]));
-  return panel(t, u, lines, "A letter applies its option · ⇧ and a letter applies it and stays · / picks spaces by name · Esc changes nothing");
+  return panel(t, u, lines, panelHint(nav.filter, nav.category));
 }
 
 // ── the space picker ────────────────────────────────────────────────────────
@@ -506,12 +490,11 @@ function pickChip(t, u, nav, s) {
  */
 function spacePicker(t, u, nav) {
   const { spaces } = picker(nav.filter, whereOf(nav).spaces);
-  const none = [div().h(u(CHIP.height)).flex().items_center().text_size(u(12)).text_color(t.dim).child("No space by that name")];
   const lines = spaces.length
     ? chipLines(t, u, nav, spaces.map((s) => pickChip(t, u, nav, s)), (i) => (i === 0 ? "Space" : ""))
-    : chipLines(t, u, { chips: [] }, none, () => "Space");
+    : [chipLine(t, u, "Space", [div().h(u(CHIP.height)).flex().items_center().text_size(u(12)).text_color(t.dim).child("No space by that name")])];
   const body = v_flex().py(u(3)).gap(u(CHIP.lineGap)).children(lines);
-  return panel(t, u, [body], "Type part of a name · ⏎ applies the framed space and frames the next · ← → ↑ ↓ move · Esc goes back to your search");
+  return panel(t, u, [body], panelHint(nav.filter, nav.category));
 }
 
 /**
@@ -526,9 +509,14 @@ function chipLines(t, u, nav, chips, labelOf) {
     const line = nav.chips?.[i]?.line ?? 0;
     (byLine[line] ??= { first: i, chips: [] }).chips.push(chip);
   });
-  return byLine.filter(Boolean).map(({ first, chips: drawn }) => h_flex().gap(u(PANEL.gap)).items_center()
-    .child(div().w(u(PANEL.label)).flex_none().text_size(u(10.5)).font_semibold().text_color(t.dim).child(labelOf(first)))
-    .child(h_flex().flex_1().min_w(0).gap(u(CHIP.gap)).items_center().overflow_hidden().children(drawn)));
+  return byLine.filter(Boolean).map(({ first, chips: drawn }) => chipLine(t, u, labelOf(first), drawn));
+}
+
+/** One line of the panel's laid-out chips, led by `label` in its box. */
+function chipLine(t, u, label, chips) {
+  return h_flex().gap(u(PANEL.gap)).items_center()
+    .child(div().w(u(PANEL.label)).flex_none().text_size(u(10.5)).font_semibold().text_color(t.dim).child(label))
+    .child(h_flex().flex_1().min_w(0).gap(u(CHIP.gap)).items_center().overflow_hidden().children(chips));
 }
 
 // ── the expanded view ───────────────────────────────────────────────────────
@@ -564,7 +552,7 @@ function expandedView(t, u, nav) {
   const chips = lines.flatMap((line) => line.chips.map((c) => ({ ...c, lineLabel: line.label })));
   const body = v_flex().py(u(3)).gap(u(CHIP.lineGap)).children(chipLines(t, u, nav, chips.map((c) => conditionChip(t, u, nav, c)),
     (i) => (i === 0 || chips[i - 1].dim !== chips[i].dim ? chips[i].lineLabel : "")));
-  return panel(t, u, [body], "← → ↑ ↓ move · ⌫ removes the framed one · ⇧⌫ removes its line · ⌃F adds · / picks spaces · → past the last, Esc or typing goes back to your search");
+  return panel(t, u, [body], panelHint(nav.filter, nav.category));
 }
 
 // ── footer ────────────────────────────────────────────────────────────────
@@ -572,14 +560,9 @@ function expandedView(t, u, nav) {
 /** The keys worth knowing in this mode: [keys, what they do], the last one drawn at the right. */
 function hints(nav) {
   const first = (a) => keyLabel(nav.keys[a]?.[0]);
-  if (menuOpen(nav)) {
-    const clear = menu(nav.filter).clear ? [[CLEAR_KEY, "clear all"]] : [];
-    return [["a–z", "apply"], ["⇧a–z", "apply, stay"], ["/", "space by name"], ...clear, [first("dismiss"), "back"]];
-  }
-  if (picking(nav)) return [["type", "space name"], ["←→↑↓", "move"], [first("select"), "apply, next"], [first("dismiss"), "done"]];
-  if (expandedOpen(nav)) {
-    return [["←→↑↓", "move"], [first("backspace"), "remove"], [`⇧${first("backspace")}`, "remove line"], [first("filter"), "add"], ["/", "space by name"], [first("dismiss"), "back"]];
-  }
+  // While the Filter's panel is open, only its keys.
+  const panelKeys = panelFooter(nav.filter, nav.category, nav.keys);
+  if (panelKeys) return panelKeys;
   const move = `${first("move_up")}${first("move_down")}`;
   const close = [first("dismiss"), nav.query ? "clear" : "close"];
   let out;
@@ -587,13 +570,7 @@ function hints(nav) {
   else if (nav.mode === "searching") out = [[first("select"), "open"], [move, "move"], [first("dismiss"), "done"], [first("force_quit"), "close"]];
   else out = [[first("select"), "open"], [move, "move"], [first("next_category"), "category"], close];
   const extra = nav.category === "agents" ? [["⌃S", "sort"]] : nav.category === "clues" ? [[".", "buffers"], [PREFIXES, "prefixes"]] : [];
-  if (nav.category === "all") {
-    extra.push([first("filter"), "filter"]);
-    const applied = pills(nav.filter, nav.category).length > 0;
-    // ← expands from the start of the search field: an empty query, or anywhere in navigation, which has no cursor.
-    if (applied && (!nav.query || nav.mode === "navigation")) extra.push(["←", "edit"]);
-    if (applied && !nav.query) extra.push([first("backspace"), "remove"], [first("clear"), "clear all"]);
-  }
+  extra.push(...filterFooter(nav.filter, { category: nav.category, query: nav.query, navigation: nav.mode === "navigation", keys: nav.keys }));
   return [...out.slice(0, -1), ...extra, out[out.length - 1]];
 }
 

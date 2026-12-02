@@ -3,12 +3,14 @@
 // wrapping is worked out here from each chip's estimated width
 // (textwidth.js) and the panel's known width, and the drawing lays its
 // lines out from the same answer: what is drawn and what ↑ ↓ move between
-// are one layout.
+// are one layout. The mod's navigator and the site's demo both lay the
+// panel out with panelChips.
 //
 // Every length is in px as designed, for 13px text; the drawing scales
 // them as it scales everything else.
 
 import { textWidth } from "./textwidth.js";
+import { expanded, picker } from "./filter.js";
 
 /**
  * The panel under the header: from the rail's 1px border to the dialog's
@@ -72,4 +74,18 @@ export function expandedChips(groups, listWidth, metrics) {
     out.push(...flowed.map((chip) => ({ ...chip, line: chip.line + below })));
   }
   return out;
+}
+
+/**
+ * Where the panel draws each chip of the Filter `filter`, in a list
+ * `listWidth` wide: the spaces the picker lists while picking, the
+ * conditions the expanded view shows while expanded, none otherwise.
+ * `where` is what the Space conditions point at (filter.js).
+ */
+export function panelChips(filter, where, listWidth, metrics) {
+  if (filter.mode === "picking") return pickerChips(picker(filter, where.spaces).spaces.map((s) => s.name), listWidth, metrics);
+  if (filter.mode === "expanded") {
+    return expandedChips(expanded(filter, where).map((line) => line.chips.map((c) => c.label)), listWidth, metrics);
+  }
+  return [];
 }

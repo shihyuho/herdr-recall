@@ -75,7 +75,7 @@ test("the Filter's Try it keeps only what needs you, with where you came from pi
   const { snap, clueData } = createWorld();
   const { spec, cat, q } = filterButton();
   assert.equal(cat, "all");
-  const view = listView(cat, snap, q ?? "", { clueData, filter: tryFilter(spec) });
+  const view = listView(cat, snap, q ?? "", { clueData, conditions: tryFilter(spec) });
   assert.deepEqual(view.rows.map((r) => [`${r.item.crumb}${r.item.title}`, Boolean(r.pinned), Boolean(r.previous)]), [
     ["infra › terraform › Plan the Redis upgrade", true, true],
     ["payments-api › refunds › Add partial refunds", false, false],

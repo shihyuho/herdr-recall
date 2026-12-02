@@ -29,10 +29,10 @@ import { columnNeeds, dragWidth, drawnListWidth, fitColumns, headWidths, loadKep
 import { DESIGN_TEXT, pickFont, textScale } from "./lib/look.js";
 import { metricsFor } from "./lib/textwidth.js";
 import { isCurrentTracker, trackerWindow } from "./lib/tracker.js";
-import { emptyFilter, expanded, filterStep, keptConditions, picker } from "./lib/filter.js";
-import { expandedChips, pickerChips } from "./lib/chipflow.js";
+import { emptyFilter, filterStep, keptConditions, PLACEHOLDERS } from "./lib/filter.js";
+import { panelChips } from "./lib/chipflow.js";
 import { spaceNames } from "./lib/items.js";
-import { navigator, PICK_CONTEXT, PICK_EMPTY_CONTEXT, PILLS_CONTEXT, SEARCH_PLACEHOLDERS, searchPlaceholder } from "./ui.js";
+import { navigator, PICK_CONTEXT, PICK_EMPTY_CONTEXT, PILLS_CONTEXT, searchPlaceholder } from "./ui.js";
 
 const MOD = "recall";
 const HISTORY = "recall.history";
@@ -208,8 +208,8 @@ export default class Recall extends View {
     this.filter = { ...emptyFilter(), conditions: keptConditions(shared(FILTER), spaceIds.length ? spaceIds : null) };
     // Herdr sets an input's placeholder only when it is made: one input per
     // text, and the one drawn is the one whose text fits the Filter now.
-    this.inputs = new Map(SEARCH_PLACEHOLDERS.map((text) => [text, this.newInput(text)]));
-    this.input = this.inputs.get(SEARCH_PLACEHOLDERS[0]);
+    this.inputs = new Map(PLACEHOLDERS.map((text) => [text, this.newInput(text)]));
+    this.input = this.inputs.get(PLACEHOLDERS[0]);
     this.focusForMode();
     cx.timer.after(250, () => this.focusForMode());
 
@@ -471,15 +471,7 @@ export default class Recall extends View {
    * its lines out from this same answer.
    */
   layoutChips(list, here) {
-    const metrics = metricsFor(this.font ?? settings()?.ui_font_family);
-    if (this.filter.mode === "picking") {
-      return pickerChips(picker(this.filter, list).spaces.map((s) => s.name), this.listWidth(), metrics);
-    }
-    if (this.filter.mode === "expanded") {
-      const lines = expanded(this.filter, { spaces: list, here });
-      return expandedChips(lines.map((line) => line.chips.map((c) => c.label)), this.listWidth(), metrics);
-    }
-    return [];
+    return panelChips(this.filter, { spaces: list, here }, this.listWidth(), metricsFor(this.font ?? settings()?.ui_font_family));
   }
 
   takeFilter({ filter, query }) {
@@ -544,13 +536,18 @@ export default class Recall extends View {
     const typing = this.mode === "type" || this.mode === "searching";
     const printable = isPrintable(k);
     const action = actionFor(this.keys, k);
+    // A key the navigator handled goes no further, and the dialog redraws.
+    const handled = () => {
+      cx.stop_propagation();
+      cx.notify();
+    };
 
     // The Filter first: while its menu is open it takes every key, while
     // picking every key but those that type the space's name, and while
     // expanded every key but one that types.
-    if (this.filterKey(k, action, e.key_char ?? null)) {}
-    else if (this.filter.mode === "picking") return; // the input types it
-    else if (k === "escape") this.backOut();
+    if (this.filterKey(k, action, e.key_char ?? null)) return handled();
+    if (this.filter.mode === "picking") return; // the input types it
+    if (k === "escape") this.backOut();
     else if (this.mode === "searching" && printable) return; // the input types it
     else {
       if (action === "dismiss") this.backOut();
@@ -576,8 +573,7 @@ export default class Recall extends View {
       else if (this.mode === "navigation" && printable) {} // swallowed: navigation types nothing
       else return;
     }
-    cx.stop_propagation();
-    cx.notify();
+    handled();
   }
 
   cycleSort() {
@@ -654,7 +650,7 @@ export default class Recall extends View {
     const t = theme();
     const snap = this.snapshot();
     const view = listView(this.category, snap, this.query, {
-      agentSort: this.agentSort, clueData: this.data, cluesAvailable: this.categories.includes("clues"), filter: this.filter.conditions,
+      agentSort: this.agentSort, clueData: this.data, cluesAvailable: this.categories.includes("clues"), conditions: this.filter.conditions,
     });
     this.rows = view.rows;
 

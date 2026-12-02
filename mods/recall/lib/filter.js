@@ -42,12 +42,19 @@
 //   picker(filter, spaces), expanded(filter, where): what the drawing
 //            shows; `where` is { spaces, here }, what the Space conditions
 //            point at.
+//   placeholder(filter, category), searchCount(filter, {...}),
+//   emptyText(filter, category, query), panelHint(filter, category),
+//   panelFooter(filter, category, keys), filterFooter(filter, {...}):
+//            what the dialog says of the Filter: the search field's
+//            placeholder and count, an empty list's text, the line under
+//            the panel, and the footer's keys. ui.js draws them in Herdr and
+//            the site's demo in HTML, so both say the same.
 //   lineMove(chips, at, down): the chip a line below or above, as drawn.
 //   keptConditions(kept, spaceIds): the conditions to apply on open from
 //            those kept in shared state, against the spaces that exist.
 
 import { tiered } from "./fuzzy.js";
-import { isPrintable } from "./config.js";
+import { isPrintable, keyLabel } from "./config.js";
 
 /** The menu's options, each with its fixed letter, in the order it lists them. */
 export const OPTIONS = [
@@ -207,7 +214,7 @@ function usedDims(conditions) {
 /** The conditions without any of one dimension. */
 const without = (conditions, dim) => conditions.filter((c) => c.dim !== dim);
 
-/** The dimensions as the menu and the expanded view list them. */
+/** The dimensions, in the order the menu and the expanded view list them. */
 const DIMS = ["status", "kind", "space"];
 
 /**
@@ -329,11 +336,7 @@ export function filterStep(filter, event, { query = "", category = "all", spaces
 
 const DIM_LABEL = { status: "Status", kind: "Kind", space: "Space" };
 
-/**
- * Where the Space conditions point: `spaces`, [{ id, name }] in Herdr's
- * order by Recall's names for them, and `here`, the id of the space you
- * are in now. Without it a space reads as its id.
- */
+/** No spaces known and no space you are in: what `where` is when not given. */
 const NOWHERE = { spaces: [], here: null };
 
 /** "here", with the name of the space it stands for now. */
@@ -342,7 +345,12 @@ function hereLabel({ spaces, here }) {
   return name ? `here (${name})` : "here";
 }
 
-/** A condition as the menu and the pills word it. */
+/**
+ * A condition as the menu and the pills word it. `where` is where the
+ * Space conditions point: `spaces`, [{ id, name }] in Herdr's order by
+ * Recall's names for them, and `here`, the id of the space you are in now.
+ * A space not among them reads as its id.
+ */
 function labelOf({ dim, value }, where) {
   if (dim === "space") return value === HERE ? hereLabel(where) : where.spaces.find((s) => s.id === value)?.name ?? value;
   return OPTIONS.find((o) => o.dim === dim && o.value === value)?.label ?? value;
@@ -361,6 +369,93 @@ export function pills(filter, category, where = NOWHERE) {
     const one = dim === "space" ? `in ${labels[0]}` : labels[0];
     return { dim, text: labels.length > 1 ? `${DIM_LABEL[dim]} ${labels.length}` : one, tip: labels.join(", ") };
   });
+}
+
+/** Every text the empty search field can say: plain, within a Filter, and while picking. */
+export const PLACEHOLDERS = ["Type to search", "Type to search these", "Space name"];
+
+/**
+ * What the empty search field says: that the search is within the Filter
+ * while one is applied (there are pills), and that it wants a space's name
+ * while picking.
+ */
+export function placeholder(filter, category) {
+  if (category === "all" && filter.mode === "picking") return PLACEHOLDERS[2];
+  return PLACEHOLDERS[pills(filter, category).length ? 1 : 0];
+}
+
+/**
+ * The count at the end of the search field: while picking, the spaces the
+ * name matches over every space (`spaces`, as for picker); with something
+ * typed, the rows that match over those the Filter leaves (`count` and
+ * `total`, as listView returns them; no total, no over); else the rows.
+ */
+export function searchCount(filter, { category, query, spaces = [], count, total }) {
+  if (category === "all" && filter.mode === "picking") return picker(filter, spaces).count;
+  return query.trim() && total !== null ? `${count}/${total}` : String(count);
+}
+
+/**
+ * What an empty list says, with `query` typed: under a Filter (there are
+ * pills), that its conditions, or the query within them, left nothing.
+ */
+export function emptyText(filter, category, query) {
+  if (pills(filter, category).length) return query ? "Nothing matches under these conditions" : "Nothing under these conditions";
+  return query ? "Nothing matches" : "Nothing here yet";
+}
+
+/** The line under each of the panel's modes, saying what its keys do. */
+const PANEL_HINT = {
+  menu: "A letter applies its option · ⇧ and a letter applies it and stays · / picks spaces by name · Esc changes nothing",
+  picking: "Type part of a name · ⏎ applies the framed space and frames the next · ← → ↑ ↓ move · Esc goes back to your search",
+  expanded: "← → ↑ ↓ move · ⌫ removes the framed one · ⇧⌫ removes its line · ⌃F adds · / picks spaces · → past the last, Esc or typing goes back to your search",
+};
+
+/** The line the panel under the header ends with, saying what its keys do; null while it is not open (it is All's). */
+export function panelHint(filter, category) {
+  return category === "all" ? PANEL_HINT[filter.mode] ?? null : null;
+}
+
+/**
+ * The footer while the panel is open: only the panel's keys, as
+ * [keys, what they do, minor], minor true for one a narrow footer may leave
+ * out; the last, the key that leaves, is drawn at the right. A bound key
+ * reads as the first keystroke `keys` (recall.json's keybindings) binds
+ * its action to. Null while the panel is not open (it is All's).
+ */
+export function panelFooter(filter, category, keys) {
+  if (category !== "all") return null;
+  const first = (action) => keyLabel(keys[action]?.[0]);
+  if (filter.mode === "menu") {
+    const clear = filter.conditions.length ? [[CLEAR_KEY, "clear all", true]] : [];
+    return [["a–z", "apply"], ["⇧a–z", "apply, stay", true], [PICK_KEY, "space by name", true], ...clear, [first("dismiss"), "back"]];
+  }
+  if (filter.mode === "picking") return [["type", "space name"], ["←→↑↓", "move", true], [first("select"), "apply, next"], [first("dismiss"), "done"]];
+  if (filter.mode === "expanded") {
+    return [
+      ["←→↑↓", "move"], [first("backspace"), "remove"], [`⇧${first("backspace")}`, "remove line", true],
+      [first("filter"), "add", true], [PICK_KEY, "space by name", true], [first("dismiss"), "back"],
+    ];
+  }
+  return null;
+}
+
+/**
+ * The Filter's keys among the footer's others while the panel is closed,
+ * as panelFooter words them, every one minor: on All, the key that opens
+ * the menu; with pills, ← to expand them from the start of the search
+ * field (an empty query, or anywhere in vim-style `navigation`, which has
+ * no cursor), and with nothing typed the keys that remove one and clear
+ * them all. None off All.
+ */
+export function filterFooter(filter, { category, query, navigation, keys }) {
+  if (category !== "all") return [];
+  const first = (action) => keyLabel(keys[action]?.[0]);
+  const out = [[first("filter"), "filter", true]];
+  const applied = pills(filter, category).length > 0;
+  if (applied && (!query || navigation)) out.push(["←", "edit", true]);
+  if (applied && !query) out.push([first("backspace"), "remove", true], [first("clear"), "clear all", true]);
+  return out;
 }
 
 /**
@@ -400,7 +495,7 @@ function spaceOptions(conditions, where) {
  * picking spaces by name; `clear` when clear-all is offered.
  */
 export function menu(filter, where = NOWHERE) {
-  const dims = Object.keys(DIM_LABEL).map((id) => ({
+  const dims = DIMS.map((id) => ({
     id,
     label: DIM_LABEL[id],
     options: id === "space"
@@ -424,8 +519,8 @@ const VALUE_OF = {
  * now, which a "here" condition stands for.
  */
 export function passes(item, conditions, here = null) {
-  return Object.entries(VALUE_OF).every(([dim, valueOf]) => {
+  return DIMS.every((dim) => {
     const values = conditions.filter((c) => c.dim === dim).map((c) => (c.value === HERE ? here : c.value));
-    return !values.length || values.includes(valueOf(item));
+    return !values.length || values.includes(VALUE_OF[dim](item));
   });
 }
