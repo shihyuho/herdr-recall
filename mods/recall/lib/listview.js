@@ -15,6 +15,9 @@
 //   (default true).
 // - options.clueData: the clues read so far for Clues
 //   ({ paneState, content, procs, listeners }, see clues.js).
+// - options.filter: All's Filter, its conditions as [{ dim, value }]
+//   (see filter.js). All lists only the rows it leaves, before the query;
+//   other categories ignore it.
 //
 // - rows: [{ item, hits }] in display order; `hits[fieldKey]` lists the
 //   highlighted code points of that field. Typed, every category but Clues
@@ -22,21 +25,22 @@
 //   appears unbroken in some field, then the rest, each tier in the order
 //   the list has with nothing typed. Clues keeps its own order.
 //   When All matches nothing it has one row, kind "to-clues", offering
-//   `Search Clues for "<query>"`; opening it is the navigator's job.
+//   `Search Clues for "<query>"`; opening it is the navigator's job. Under
+//   a Filter it has none.
 //   All's items carry `crumb`, the
 //   path drawn before the name (`space › tab › `, `space › `, or "" for a
 //   space); it begins with the `where` field, so `hits.where` lights up
 //   inside it.
 // - count: how many rows match (the header's n in n/total); the Clues offer
 //   row is not a match, so it is 0 when that is all there is.
-// - total: how many rows the category lists with nothing typed, or null
-//   when it shows no total (Clues).
+// - total: how many rows the category lists with nothing typed (on All,
+//   those the Filter leaves), or null when it shows no total (Clues).
 // - selected: the index of the row to select when the list opens or the
 //   query changes: the first row that isn't where you are now (nor a
 //   clue's reason), typed or not; 0 when there is no such row.
 // - label: the clue-type chip to show beside the query, or null.
 // - fitTo: the items the columns' widths fit: every item the category
-//   lists, whatever is typed, so the columns hold still while typing.
+//   lists, whatever is typed or filtered, so the columns hold still.
 //   Clues has rows only from its search, so there it is the items found.
 //
 // The navigator renders this and keeps only its own UI state (moving the
@@ -50,6 +54,7 @@
 import { buildItems } from "./items.js";
 import { tiered } from "./fuzzy.js";
 import { buildClues } from "./clues.js";
+import { passes } from "./filter.js";
 
 /**
  * The row to open on, typed or not: the first that isn't where you are now
@@ -68,11 +73,14 @@ export function listView(category, snap, query, options = {}) {
     return { rows, count: rows.length, total: null, selected: openingRow(rows), label, fitTo: rows.map((r) => r.item) };
   }
   const items = buildItems(category, snap, { agentSort: options.agentSort });
-  const rows = tiered(items, query, (i) => i.fields);
+  const conditions = category === "all" ? options.filter ?? [] : [];
+  const kept = items.filter((i) => passes(i, conditions));
+  const rows = tiered(kept, query, (i) => i.fields);
   const matched = rows.length;
-  // All finds nothing: offer the search that looks deeper (Clues keeps the query).
-  if (category === "all" && query.trim() && !rows.length && options.cluesAvailable !== false) {
+  // All finds nothing: offer the search that looks deeper (Clues keeps the
+  // query). Not under a Filter: Clues would search outside its conditions.
+  if (category === "all" && query.trim() && !rows.length && !conditions.length && options.cluesAvailable !== false) {
     rows.push({ item: { kind: "to-clues", key: "to-clues", title: `Search Clues for "${query.trim()}"`, actions: [] }, hits: {} });
   }
-  return { rows, count: matched, total: items.length, selected: openingRow(rows), label: null, fitTo: items };
+  return { rows, count: matched, total: kept.length, selected: openingRow(rows), label: null, fitTo: items };
 }

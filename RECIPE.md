@@ -10,6 +10,8 @@ This file is the brief: enough to build Recall from an empty folder. The files n
 
 - A dialog in the middle of the window, 74% of its width and 70% of its height, on the theme's popover background. Text is 13px in the theme's foreground. Every size below is as designed for that text; the dialog draws them all to scale when its text size differs (see Text size and font).
 - **Header**, 48px high with a bottom border: the category's title on the left (150px, 14px semibold: "Find Anywhere", "Recent Spaces", "Recent Tabs", "Recent Panes", "Agents", "Find by Clue"), then a search field filling the rest (30px high, radius 8, a search icon, the row count on the right as `7` or `3/7` while searching; its border is the accent color while you type). On Agents, a segmented control follows: Recent, Priority, Grouped. "Esc" sits at the far right, drawn as a hint you can click (see Mouse).
+  - **Pills.** On All, the Filter shows in the search field, after the icon: one pill per dimension, in the order each dimension was first used (20px high, radius 6, 11.5px, on the selected background). One value reads as the value (`needs you`, `agent`); several read as the dimension and how many (`Status 3`). A pill's tooltip lists its values, and a × at its end removes the dimension. While a Filter is applied the empty field reads "Type to search these" instead of "Type to search". No pills show on any other category.
+  - **The Filter menu.** `⌃F` on All opens it under the header, over the top of the list, from the rail's edge to the dialog's: the chrome background, a bottom border and a shadow. A line per dimension, its name in dim 10.5px semibold (Status, Kind), then its options, each a 22px chip with its letter in a key cap and its name: Status `n` needs you, `f` finished, `w` working, `i` idle; Kind `a` agent, `p` pane, `t` tab, `s` space. An applied option looks pressed: the selected background, an accent border, its key cap filled with the accent. When something is applied, a last line offers `x` clear all. A dim line under them says what the keys do.
 - **Rail** on the left, 60px wide with a right border: one 48×46 entry per category (All, Spaces, Tabs, Panes, Agents, Clues), a 16px icon over a 9.5px label. All's icon is four small squares; Clues' is the search glass. The current one has the selected background and an accent icon.
 - **Table** filling the rest:
   - A 26px column head in 10.5px semibold capitals: NAME, LOCATION (CONTENTS on Spaces, and no such column on All), FOLDER, BRANCH, STATUS. A 1px divider sits left of every head but NAME.
@@ -28,8 +30,8 @@ This file is the brief: enough to build Recall from an empty folder. The files n
     - A folder too long for its column is cut at its start (`…/payments-api/feat/webhook-retry`), since what tells two paths apart is at their end. Every other cell is cut at its end.
     - On a dialog too narrow even for the heads, LOCATION, FOLDER and BRANCH narrow in proportion to leave the name 200px, or what it asked for if that is less.
   - A linked worktree's space sits indented under its main checkout and reads "repo ⎇ branch".
-  - Empty states read "Reading panes…", "Nothing matches" or "Nothing here yet". The exception is All with a query nothing matches, when Clues is one of the visible categories: it shows one selected row, a search glass and `Search Clues for "<query>"`; opening it (Enter or click) switches to Clues and leaves the query in the search field. Otherwise All shows "Nothing matches".
-- **Footer**, 28px high on the chrome background with a top border: the keys worth knowing now as small key chips with dim labels (`⏎ open`, `↑↓ move`, `⇥ category`, `⌃S sort` on Agents, `esc close` at the right, which can be clicked like the header's "Esc" while it reads close, not while it reads `esc clear`; the other chips are plain labels). A broken `recall.json` shows its error here in the blocked color.
+  - Empty states read "Reading panes…", "Nothing matches" or "Nothing here yet". The exception is All with a query nothing matches, when Clues is one of the visible categories: it shows one selected row, a search glass and `Search Clues for "<query>"`; opening it (Enter or click) switches to Clues and leaves the query in the search field. Otherwise All shows "Nothing matches". Under a Filter, All offers no Clues row: it reads "Nothing matches under these conditions" with a query, and "Nothing under these conditions" without one.
+- **Footer**, 28px high on the chrome background with a top border: the keys worth knowing now as small key chips with dim labels (`⏎ open`, `↑↓ move`, `⇥ category`, `⌃S sort` on Agents, `esc close` at the right, which can be clicked like the header's "Esc" while it reads close, not while it reads `esc clear`; the other chips are plain labels). On All, `⌃F filter` joins them, and with a Filter applied and nothing typed, `⌫ remove` and `⌃U clear all` too. While the menu is open they read `a–z apply`, `⇧a–z apply, stay`, `x clear all` when something is applied, and `esc back`, a plain chip. In vim-style navigation, `/ search` joins them, and the empty search field reads "/ to search". A broken `recall.json` shows its error here in the blocked color.
 
 ## How it behaves
 
@@ -48,12 +50,28 @@ This file is the brief: enough to build Recall from an empty folder. The files n
   | Up / Down, Ctrl+P / Ctrl+N | Move, wrapping around |
   | Tab / Shift+Tab | Next / previous category |
   | Ctrl+S | Agents only: cycle Recent, Priority, Grouped |
-  | Escape | Clear the search, then close |
+  | Ctrl+F | All only: open the Filter menu |
+  | Ctrl+U | Clear the search; with nothing typed, on All, clear the Filter |
+  | Backspace | With nothing typed, on All: remove the last pill, its whole dimension |
+  | Escape | Clear the search, then close; the Filter stays |
   | Ctrl+C | Close |
 
-  Typing searches. Binding a movement key to a letter in `recall.json` turns on vim-style input: `j` `k` move, `h` `l` switch categories, `/` starts searching, and Escape leaves the search first.
+  Typing searches. Binding a movement key to a letter in `recall.json` turns on vim-style input: `j` `k` move, `h` `l` switch categories, `/` starts searching, and Escape leaves the search first. Ctrl+F, Ctrl+U and Backspace on an empty search work in its navigation mode too.
+
+  In the Filter menu, which takes every key while it is open:
+
+  | Key | Action |
+  | --- | --- |
+  | `n` `f` `w` `i` | Status: needs you, finished, working, idle. Apply it, or remove it when applied, and close the menu |
+  | `a` `p` `t` `s` | Kind: agent, pane, tab, space, the same way |
+  | Shift + a letter | The same, and the menu stays open for the next |
+  | `x` | Clear every condition and close; offered only when something is applied |
+  | Escape, any other key | Close the menu and change nothing |
+
+  The letters are fixed. Nothing the menu takes types into the search or switches category, so its `h` and `l` are not vim-style keys.
 - **Mouse.**
   - Click a row to go there, or a rail entry to switch category.
+  - Click an option in the Filter menu to do what its letter does (and close the menu), or `x` clear all to clear. Click a pill to open the menu, or its × to remove its dimension. Each option, each pill and each × has its own element `id`, and a click on them goes no further: not to the pill under a ×, nor to a row under the menu.
   - Click "Esc" in the header, or the `esc close` chip in the footer, to close the dialog the way Ctrl+C does: at once, even with a query typed, and without Escape's clear-the-search-first step. Both look like the Esc hint of Herdr's own picker: a little padding and rounding in dim text, and under the pointer the theme's hover background with foreground text and a hand pointer. Each has its own element `id`. The header's "Esc" always closes. The footer's chip takes a click only while it reads `esc close`: with a query typed it reads `esc clear` and is a plain chip, and while the search field is being edited its tail chip is Ctrl+C's and takes none. No other footer chip takes a click.
   - Drag the divider left of a head to set that column's width, between its head's width and 520px. A press that doesn't move sideways changes nothing. Double-click the divider to let the column fit its content again.
     - The columns are first fitted as if nothing had been dragged; a dragged column is then drawn at its width, and the name gives or takes the difference, so the divider stays under the pointer and the other columns stay as they were.
@@ -66,7 +84,13 @@ This file is the brief: enough to build Recall from an empty folder. The files n
   - every tab with more than one pane;
   - every space with more than one tab, and no space rows at all when there is only one space.
 
-  With nothing typed, agents and panes come first, then tabs, then spaces. Within each, the focused rows come first, most recently focused first, then the never-focused ones by status: blocked, done, working, idle, none, ties in Herdr's order. Typing filters that same list, so it only shrinks, and the count reads `n/total` with the untyped total.
+  With nothing typed, agents and panes come first, then tabs, then spaces. Within each, the focused rows come first, most recently focused first, then the never-focused ones by status: blocked, done, working, idle, none, ties in Herdr's order. Typing narrows that same list, so it only shrinks, and the count reads `n/total` with the untyped total.
+- **The Filter.** All's Filter is a set of conditions on two dimensions, Status and Kind, that limit what All lists before the query. It lasts while the dialog is open.
+  - A Status condition keeps a row by its own status (a tab or a space by its own, not its panes'); a row with no status passes none. A Kind condition keeps a row by its kind: agent, pane, tab or space.
+  - Conditions in one dimension keep a row that meets any of them; conditions in different dimensions must all be met.
+  - The query then searches only the rows the Filter leaves, in the same two tiers and the same untyped order (ADR 0002). The total is the rows the Filter leaves and the count the matches among them, so `n/total` reads against that total.
+  - The columns fit what All lists without the Filter, so applying one does not move them.
+  - Every other category lists what it does without one, and `⌃F` does nothing there.
 - **Agent status.**
   - working: a spinner in the working color;
   - blocked: a ● in the blocked color, plus "needs you";
@@ -117,7 +141,8 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
   - `main.js`: the view and its state;
   - `ui.js`: the drawing, tested by the command below against a stand-in for Herdr's runtime (`tests/herdr-runtime.mjs`);
   - `lib/`: pure functions, tested with `node --test 'tests/*.test.mjs'`:
-    - `listview.js` for what a category shows: its rows with their highlights, the total and the opening selection;
+    - `listview.js` for what a category shows: its rows with their highlights, the total and the opening selection, All's under its Filter;
+    - `filter.js` for the Filter: which rows its conditions keep, what each key and click does to it (a reducer from a state, `{ conditions, mode }`, and an event to the next state), its pills and its menu;
     - `items.js` for the rows of each category, All's included;
     - `clues.js` and `clue-extract.js` for Clues;
     - `clues-refresh.js` for Clues' data refresh (the pane-state and buffer rounds), run with Herdr's `exec` and `hc` handed in;
@@ -153,7 +178,7 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
   - for Clues: `hc get <t> --json` and `hc read <t> --lines 3000` for each terminal (`hc` has no timeout option), `ps -eo pid=,ppid=,command=`, and `lsof -nP -iTCP -sTCP:LISTEN -F pn` (else `/usr/sbin/lsof`: both are tried until an lsof has answered in this dialog, whatever its exit code, and then only that one is; Herdr's error doesn't tell a timeout from a program that can't start, so an lsof that only ever times out is still followed by the other each round), each of `ps` and `lsof` given 5 000 ms.
 - **Settings:** `~/.config/herdr-app/recall.json`, optional:
   - `categories`: which categories show, in order: `all`, `spaces`, `tabs`, `panes`, `agents`, `clues` by default, with `workspaces`, `workspace` and `ws` read as `spaces`, `others` read as `clues` (as are `recall.open-others` and `recall.open-clues`), unknown names dropped, the first of a duplicate kept and an empty list showing only All; `tabs`, the earlier name, is read only when `categories` is absent;
-  - `keybindings`: `next_category`, `previous_category`, `move_up`, `move_down`, `select`, `dismiss`, `force_quit` and `backspace`, each a list of keys in Herdr's spelling or `C-p` / `S-Tab` style;
+  - `keybindings`: `next_category`, `previous_category`, `move_up`, `move_down`, `select`, `dismiss`, `force_quit`, `backspace`, `filter` (open the Filter menu, `ctrl-f` by default) and `clear` (clear the search, then the Filter, `ctrl-u` by default), each a list of keys in Herdr's spelling or `C-p` / `S-Tab` style; each action defaults on its own, and a malformed table falls back to every default;
   - `font_size` and `font`: the dialog's own text size and font family (see Text size and font).
 - **Art:** the six icons above, and the spinner from the shipped `mods/workspace-chrome/spinner.svg`.
 
@@ -161,7 +186,10 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
 
 - **Install by copying the folder, not symlinking it.** Herdr before 0.1.15 loads no icons from a linked mod folder. Whether Herdr reloads a linked folder when a file is saved is unverified. The agent install route copies anyway.
 - **Copies of a mod share the top of the file, not their instances.** The top of a mod's file runs once and is shared by its copies, and each copy has its own instance. The dialog and the tracker are separate instances, and a crash loses module state, so the dialog still announces itself in shared `recall.open` with a heartbeat. A second open within 4 s is a toggle, and a crash leaves nothing stuck.
-- **The search field takes keys before `on_key_down` does,** and so does Tab focus traversal. Bind the category and close keys with `cx.bind_keys` in both `RecallNavigator` and `RecallNavigator > Input`, and handle them with `on_action`. Printable keys stay with `on_key_down`, since whether they type or move depends on the mode.
+- **The search field takes keys before `on_key_down` does,** and so does Tab focus traversal. Bind the category, close, Filter-menu and clear keys with `cx.bind_keys` in both `RecallNavigator` and `RecallNavigator > Input`, and handle them with `on_action`. Printable keys stay with `on_key_down`, since whether they type or move depends on the mode.
+  - Backspace on an empty query is the field's too, and it deletes nothing. While the field shows pills and the query is empty, give the search field a key context of its own (`RecallPills`) and bind Backspace under `RecallPills > Input`; everywhere else the field keeps it and deletes as usual.
+  - While the Filter menu is open, move the keyboard to the dialog's own focus handle, so letters reach `on_key_down` instead of typing, and send every bound action (Escape, Tab, Ctrl+C, the menu key itself) to the menu first, which closes it. Move the keyboard back to the field when the menu closes.
+- **An input's placeholder is set when the input is made, and only then.** Make one search field per placeholder ("Type to search", "Type to search these") in `init`, draw the one the Filter calls for, and hand it the query and the keyboard when it changes. Only the drawn one's edits count.
 - **Focus the search field again 250 ms after opening.** The first focus can be lost.
 - **Use `v_virtual_list` with the row's height (30px, to scale) and `track_scroll`, not `uniform_list`.** A `uniform_list` ignores `track_scroll` (`herdr-app check` warns about it), so `scroll_to_item` does nothing and a selection moved past the visible rows goes off screen.
 - **Give every element with a `hover` style an `id`, each row its own.** Herdr draws a frame for a pointer that crosses onto an element only when the element has one. Without it the hover background still shows, but only on the next frame something else asks for (the search field's cursor blinks about twice a second), so the light trails the pointer by up to half a second.
@@ -194,3 +222,7 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
 - In Clues, `port <n>` for a running dev server lists the pane that started it.
 - Typing puts rows where the term appears unbroken above rows that match by scattered letters, each group in its untyped order, and the selection skips the row you are on unless it is the only match.
 - On All, `^pay` finds the rows located in a space named `payments-api`, `'api'` doesn't find a pane titled `rapid`, and `!zsh` drops the shell panes and the tabs holding one.
+- On All, `⌃F` `n` leaves only the rows that need you, a `needs you` pill shows in the search field, the count reads their number, and typing searches only them; the columns don't move. `⌃F` `⇧N` `f` leaves needs you and finished under one `Status 2` pill, whose tooltip names both. `⌃F` then `j`, `h` or Escape closes the menu and changes nothing, and types nothing.
+- With a Filter applied and nothing typed, Backspace removes the last pill whole, in the default input and in vim-style navigation alike; with a query typed it deletes a letter. `⌃U` clears the query, then the Filter. Escape clears the query, then closes, and the Filter is still there until the dialog closes.
+- Clicking a menu option applies it and closes the menu; clicking a pill opens the menu; clicking a pill's × removes it, without opening the menu. Each lights up under the pointer at once.
+- On Spaces, Tabs, Panes, Agents and Clues, `⌃F` does nothing and no pills show.

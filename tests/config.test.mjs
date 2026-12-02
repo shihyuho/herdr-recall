@@ -94,6 +94,22 @@ test("font and font_size: a name and a size are kept; anything else means none w
   assert.deepEqual(lookOf({ font: ["Geist"], font_size: -3 }), { font: null, fontSize: null });
 });
 
+test("the Filter's keys: ⌃F opens its menu and ⌃U clears, unless recall.json binds them otherwise", () => {
+  const keysOf = (keybindings) => parseConfig(JSON.stringify({ keybindings })).config.keys;
+  const defaults = parseConfig(null).config.keys;
+  assert.equal(actionFor(defaults, "ctrl-f"), "filter");
+  assert.equal(actionFor(defaults, "ctrl-u"), "clear");
+  const rebound = keysOf({ filter: ["C-g"], clear: ["alt-backspace"] });
+  assert.equal(actionFor(rebound, "ctrl-g"), "filter");
+  assert.equal(actionFor(rebound, "alt-backspace"), "clear");
+  assert.equal(actionFor(rebound, "ctrl-f"), null);
+  // Each defaults on its own, and a malformed entry falls back to every default.
+  assert.equal(actionFor(keysOf({ filter: ["ctrl-g"] }), "ctrl-u"), "clear");
+  const malformed = keysOf({ filter: "ctrl-g" });
+  assert.equal(actionFor(malformed, "ctrl-f"), "filter");
+  assert.equal(actionFor(malformed, "ctrl-g"), null);
+});
+
 test("categories wins over tabs; tabs counts only when categories is absent", () => {
   const categoriesOf = (o) => parseConfig(JSON.stringify(o)).config.categories;
   assert.deepEqual(categoriesOf({ categories: ["panes"], tabs: ["agents", "all"] }), ["panes"]);

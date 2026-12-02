@@ -812,3 +812,76 @@ test("Tabs: a hidden title holding the term unbroken puts its tab in the unbroke
   snap.agents.find((a) => a.address === "t-hooks").title = "~/code/zeb-ra-feed";
   assert.deepEqual(keys(listView("tabs", snap, "zebra")), ["tab:tb-refunds", "tab:tb-hooks"]);
 });
+
+// The Filter (#49): conditions on Status and Kind limit what All lists before
+// the query. A condition is { dim, value }: a status or a kind.
+
+const status = (value) => ({ dim: "status", value });
+const kind = (value) => ({ dim: "kind", value });
+
+test("All under a Status condition keeps the rows with that status of their own, in the untyped order; the total counts them", () => {
+  const view = listView("all", town(), "", { filter: [status("working")] });
+  assert.deepEqual(keys(view), ["agent:t-cart", "agent:t-plan", "tab:tb-checkout", "space:sp-web", "space:sp-infra"]);
+  assert.equal(view.count, 5);
+  assert.equal(view.total, 5);
+});
+
+test("a row with no status of its own passes no Status condition, whatever its tab or space holds", () => {
+  // p-cartsh sits in the working checkout tab, in the working storefront space.
+  const all = [status("blocked"), status("done"), status("working"), status("idle")];
+  const view = listView("all", town(), "", { filter: all });
+  for (const bare of ["pane:p-ref", "pane:p-dev", "pane:p-cartsh", "pane:p-readme", "pane:p-tf"]) {
+    assert.equal(keys(view).includes(bare), false, bare);
+  }
+  assert.equal(view.total, 10);
+});
+
+test("All under a Kind condition keeps the rows of that kind", () => {
+  assert.deepEqual(keys(listView("all", town(), "", { filter: [kind("tab")] })), ["tab:tb-checkout", "tab:tb-guides"]);
+});
+
+test("conditions in one dimension keep a row that meets any of them; conditions in different dimensions must all be met", () => {
+  const either = listView("all", town(), "", { filter: [status("blocked"), status("done")] });
+  assert.deepEqual(keys(either), ["agent:t-hooks", "agent:t-guide", "tab:tb-guides", "space:sp-api"]);
+  const both = listView("all", town(), "", { filter: [status("blocked"), kind("agent"), status("done")] });
+  assert.deepEqual(keys(both), ["agent:t-hooks", "agent:t-guide"]);
+  assert.equal(both.total, 2);
+});
+
+test("typed inside a Filter: the query searches only what the Filter leaves, in the two tiers, and reads n/total against it", () => {
+  // `ng` is unbroken in "fix cart rounding" (the agent, and checkout's pane list),
+  // scattered in "plan redis upgrade", and scattered in refunds' pane, which has no status.
+  const view = listView("all", town(), "ng", { filter: [status("working")] });
+  assert.deepEqual(keys(view), ["agent:t-cart", "tab:tb-checkout", "agent:t-plan"]);
+  assert.equal(view.count, 3);
+  assert.equal(view.total, 5);
+});
+
+test("a Filter and a query that matches nothing: no rows, and no row offering Clues", () => {
+  const view = listView("all", town(), "zzz", { filter: [kind("tab")] });
+  assert.deepEqual(keys(view), []);
+  assert.equal(view.count, 0);
+  assert.equal(view.total, 2);
+});
+
+test("a Filter that leaves nothing: no rows and a total of 0", () => {
+  const view = listView("all", town(), "", { filter: [status("idle"), kind("tab")] });
+  assert.deepEqual(keys(view), []);
+  assert.equal(view.total, 0);
+});
+
+test("the columns fit what All lists without the Filter, so applying one does not move them", () => {
+  const snap = town();
+  const fits = (view) => view.fitTo.map((i) => i.key).sort();
+  assert.deepEqual(fits(listView("all", snap, "", { filter: [kind("space")] })), fits(listView("all", snap, "")));
+  assert.deepEqual(fits(listView("all", snap, "plan", { filter: [status("done")] })), fits(listView("all", snap, "")));
+});
+
+test("only All takes a Filter: every other category lists what it lists without one", () => {
+  for (const category of ["spaces", "tabs", "panes", "agents"]) {
+    const without = listView(category, town(), "");
+    const under = listView(category, town(), "", { filter: [status("blocked"), kind("tab")] });
+    assert.deepEqual(keys(under), keys(without), category);
+    assert.equal(under.total, without.total, category);
+  }
+});

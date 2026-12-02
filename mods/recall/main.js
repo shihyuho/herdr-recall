@@ -29,7 +29,8 @@ import { columnNeeds, dragWidth, drawnListWidth, fitColumns, headWidths, loadKep
 import { DESIGN_TEXT, pickFont, textScale } from "./lib/look.js";
 import { metricsFor } from "./lib/textwidth.js";
 import { isCurrentTracker, trackerWindow } from "./lib/tracker.js";
-import { navigator } from "./ui.js";
+import { emptyFilter, filterStep } from "./lib/filter.js";
+import { navigator, PILLS_CONTEXT, SEARCH_PLACEHOLDERS, searchPlaceholder } from "./ui.js";
 
 const MOD = "recall";
 const HISTORY = "recall.history";
@@ -51,7 +52,11 @@ const KEY_ACTIONS = {
   previous_category: "recall::previous_category",
   dismiss: "recall::dismiss",
   force_quit: "recall::force_quit",
+  filter: "recall::filter",
+  clear: "recall::clear",
 };
+// ⌫ while the search field shows pills and the query is empty: the field would take it and delete nothing.
+const PILL_BACKSPACE = "recall::backspace";
 
 function fresh(open) {
   return open && typeof open.at === "number" && Date.now() - open.at < FRESH;
@@ -190,19 +195,12 @@ export default class Recall extends View {
     this.data = this.refresh.data;
     this.handle = cx.focus_handle();
     this.scroll = VirtualListScrollHandle.new();
-    this.input = InputState.new({ placeholder: "Type to search" });
-    this.input.on("change", (_e, cx) => {
-      const value = this.input.value();
-      if (value === this.query) return;
-      this.query = value;
-      this.at = null;
-      this.follow = true;
-      cx.notify();
-    });
-    this.input.on("submit", (_e, cx) => {
-      this.open(this.rows?.[this.at]?.item);
-      cx.notify();
-    });
+    // All's Filter, for as long as the dialog is open.
+    this.filter = emptyFilter();
+    // Herdr sets an input's placeholder only when it is made: one input per
+    // text, and the one drawn is the one whose text fits the Filter now.
+    this.inputs = new Map(SEARCH_PLACEHOLDERS.map((text) => [text, this.newInput(text)]));
+    this.input = this.inputs.get(SEARCH_PLACEHOLDERS[0]);
     this.focusForMode();
     cx.timer.after(250, () => this.focusForMode());
 
@@ -236,6 +234,35 @@ export default class Recall extends View {
     setShared(OPEN, { id: this.overlayId ?? true, at: Date.now() });
   }
 
+  /** A search field with this placeholder; only the one drawn hears its edits. */
+  newInput(placeholder) {
+    const input = InputState.new({ placeholder });
+    input.on("change", (_e, cx) => {
+      if (input !== this.input) return;
+      const value = input.value();
+      if (value === this.query) return;
+      this.query = value;
+      this.at = null;
+      this.follow = true;
+      cx.notify();
+    });
+    input.on("submit", (_e, cx) => {
+      if (input !== this.input) return;
+      this.open(this.rows?.[this.at]?.item);
+      cx.notify();
+    });
+    return input;
+  }
+
+  /** Draws the search field whose placeholder fits the Filter now, holding the query. */
+  syncInput() {
+    const next = this.inputs.get(searchPlaceholder(this));
+    if (!next || next === this.input) return;
+    next.set_value(this.query);
+    this.input = next;
+    this.focusForMode();
+  }
+
   applyConfig(config, cx) {
     this.categories = config.categories;
     this.keys = config.keys;
@@ -261,10 +288,12 @@ export default class Recall extends View {
   }
 
   /**
-   * Category and close keys as bindings in this dialog's key context, so
-   * they beat the search field's own bindings and Tab focus traversal,
-   * which take a key before any on_key_down sees it. Printable keys stay
-   * with on_key_down: whether they type or move depends on the mode.
+   * Category, close and Filter keys as bindings in this dialog's key
+   * context, so they beat the search field's own bindings and Tab focus
+   * traversal, which take a key before any on_key_down sees it. Printable
+   * keys stay with on_key_down: whether they type or move depends on the
+   * mode. ⌫ is bound only where the search field shows pills and the query
+   * is empty, so everywhere else the field deletes as it always does.
    */
   bindKeys(cx) {
     const bindings = [];
@@ -273,6 +302,9 @@ export default class Recall extends View {
         if (isPrintable(keystroke)) continue;
         for (const context of [KEY_CONTEXT, `${KEY_CONTEXT} > Input`]) bindings.push({ keystroke, action: name, context });
       }
+    }
+    for (const keystroke of this.keys.backspace) {
+      if (!isPrintable(keystroke)) bindings.push({ keystroke, action: PILL_BACKSPACE, context: `${PILLS_CONTEXT} > Input` });
     }
     try {
       cx.bind_keys(bindings);
@@ -287,8 +319,9 @@ export default class Recall extends View {
     return this.categories[0];
   }
 
+  /** The keyboard goes to the dialog in navigation mode and while the Filter's menu takes every key; else to the search field. */
   focusForMode() {
-    if (this.mode === "navigation") this.handle?.focus();
+    if (this.mode === "navigation" || this.filter?.mode !== "none") this.handle?.focus();
     else this.input?.focus();
   }
 
@@ -366,6 +399,34 @@ export default class Recall extends View {
     }
     this.at = null;
     this.follow = true;
+    // The menu is All's: leaving All closes it, and the conditions stay.
+    this.takeFilter({ filter: { ...this.filter, mode: "none" }, query: this.query });
+  }
+
+  // ── Navigator: the Filter (lib/filter.js decides; this only applies it) ──
+
+  /** Hands a key (its keystroke and bound action, either may be null) to the Filter: true when it took the key. */
+  filterKey(key, action) {
+    const result = filterStep(this.filter, { type: "key", key, action }, { query: this.query, category: this.category });
+    if (result.taken) this.takeFilter(result);
+    return result.taken;
+  }
+
+  /** A click on a pill, its ×, or a menu option, as ui.js names it. */
+  filterEvent(event) {
+    this.takeFilter(filterStep(this.filter, event, { query: this.query, category: this.category }));
+  }
+
+  takeFilter({ filter, query }) {
+    const before = this.filter;
+    this.filter = filter;
+    if (filter.conditions !== before.conditions) {
+      this.at = null;
+      this.follow = true;
+    }
+    if (query !== this.query) this.clearQuery();
+    this.syncInput();
+    if (filter.mode !== before.mode) this.focusForMode();
   }
 
   cycleCategory(step) {
@@ -400,11 +461,13 @@ export default class Recall extends View {
     const k = normalizeKey(e.keystroke) ?? e.keystroke;
     const typing = this.mode === "type" || this.mode === "searching";
     const printable = isPrintable(k);
+    const action = actionFor(this.keys, k);
 
-    if (k === "escape") this.backOut();
+    // The Filter first: while its menu is open it takes every key.
+    if (this.filterKey(k, action)) {}
+    else if (k === "escape") this.backOut();
     else if (this.mode === "searching" && printable) return; // the input types it
     else {
-      const action = actionFor(this.keys, k);
       if (action === "dismiss") this.backOut();
       else if (action === "force_quit") this.dismiss();
       else if (action === "select") this.open(this.rows?.[this.at]?.item);
@@ -504,7 +567,9 @@ export default class Recall extends View {
 
   renderNavigator() {
     const t = theme();
-    const view = listView(this.category, this.snapshot(), this.query, { agentSort: this.agentSort, clueData: this.data, cluesAvailable: this.categories.includes("clues") });
+    const view = listView(this.category, this.snapshot(), this.query, {
+      agentSort: this.agentSort, clueData: this.data, cluesAvailable: this.categories.includes("clues"), filter: this.filter.conditions,
+    });
     this.rows = view.rows;
 
     // Open on the row listView picks (the one before where you are, as
@@ -536,7 +601,8 @@ export default class Recall extends View {
       shown: shownColumns(this.category),
     });
 
-    const act = (fn) => (_e, cx) => { fn(); cx.notify(); };
+    // A bound key goes to the Filter first (its menu takes every key), then does its own thing.
+    const act = (action, fn = () => {}) => (_e, cx) => { if (!this.filterKey(null, action)) fn(); cx.notify(); };
     return v_flex()
       .id("recall")
       .key_context(KEY_CONTEXT)
@@ -546,10 +612,13 @@ export default class Recall extends View {
       .text_size(DESIGN_TEXT * this.scale)
       .when(Boolean(this.font), (el) => el.font_family(this.font))
       .text_color(t.foreground)
-      .on_action(KEY_ACTIONS.next_category, act(() => this.cycleCategory(1)))
-      .on_action(KEY_ACTIONS.previous_category, act(() => this.cycleCategory(-1)))
-      .on_action(KEY_ACTIONS.dismiss, act(() => this.backOut()))
-      .on_action(KEY_ACTIONS.force_quit, act(() => this.dismiss()))
+      .on_action(KEY_ACTIONS.next_category, act("next_category", () => this.cycleCategory(1)))
+      .on_action(KEY_ACTIONS.previous_category, act("previous_category", () => this.cycleCategory(-1)))
+      .on_action(KEY_ACTIONS.dismiss, act("dismiss", () => this.backOut()))
+      .on_action(KEY_ACTIONS.force_quit, act("force_quit", () => this.dismiss()))
+      .on_action(KEY_ACTIONS.filter, act("filter"))
+      .on_action(KEY_ACTIONS.clear, act("clear"))
+      .on_action(PILL_BACKSPACE, act("backspace"))
       .on_key_down((e, cx) => this.onKey(e, cx))
       .child(navigator(this, { view, loading }));
   }

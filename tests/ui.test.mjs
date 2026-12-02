@@ -7,11 +7,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CATEGORY_IDS, DEFAULT_KEYS } from "../mods/recall/lib/config.js";
+import { emptyFilter, filterStep } from "../mods/recall/lib/filter.js";
 import { listView } from "../mods/recall/lib/listview.js";
-import { world } from "./fixtures.mjs";
+import { town, world } from "./fixtures.mjs";
 import { drawnElements, drawnRows } from "./herdr-runtime.mjs";
 
-const { navigator } = await import("../mods/recall/ui.js");
+const { navigator, searchPlaceholder, PILLS_CONTEXT } = await import("../mods/recall/ui.js");
 
 /** Tabs, nothing typed unless `query` is: world()'s rows, the second selected. `state` is what differs in the navigator. */
 function dialog(state = {}, query = "") {
@@ -20,7 +21,7 @@ function dialog(state = {}, query = "") {
     category: "tabs", categories: CATEGORY_IDS, rows: view.rows, at: 1,
     scroll: {}, input: {}, mode: "type", agentSort: "mru",
     widths: { name: 200, location: 120, folder: 160, branch: 80, status: 60 },
-    resizing: null, keys: DEFAULT_KEYS, configError: null, scale: 1, query,
+    resizing: null, keys: DEFAULT_KEYS, configError: null, scale: 1, query, filter: emptyFilter(),
     ...state,
   };
   return navigator(nav, { view, loading: false });
@@ -149,4 +150,175 @@ test("no other footer chip takes a click, and while searching only the header's 
   const footerClicks = (state) => drawnElements(dialog(state)).filter((el) => el.styles.on_click && !el.styles.id);
   assert.deepEqual(footerClicks(), []);
   assert.deepEqual(escHints({ mode: "searching" }).map((el) => el.styles.id), ["recall-esc-header"]);
+});
+
+// ── the Filter (#49): pills in the search field, the menu, their clicks ──
+
+const blocked = { dim: "status", value: "blocked" };
+const done = { dim: "status", value: "done" };
+const agentKind = { dim: "kind", value: "agent" };
+
+/**
+ * All under `conditions`, in the menu when `mode` says so. Its navigator
+ * steps its Filter as the real one does, so a click's effect can be read
+ * back from `nav.filter`.
+ */
+function filtered({ conditions = [], mode = "none", query = "", category = "all", ...state } = {}) {
+  const nav = {
+    category, categories: CATEGORY_IDS, at: 0, scroll: {}, input: {}, mode: "type", agentSort: "mru",
+    widths: { name: 200, location: 120, folder: 160, branch: 80, status: 60 },
+    resizing: null, keys: DEFAULT_KEYS, configError: null, scale: 1, query,
+    filter: { conditions, mode },
+    filterEvent(event) { this.filter = filterStep(this.filter, event, { query: this.query, category: this.category }).filter; },
+    ...state,
+  };
+  const view = listView(category, town(), query, { filter: nav.filter.conditions });
+  nav.rows = view.rows;
+  return { nav, drawn: drawnElements(navigator(nav, { view, loading: false })) };
+}
+const byId = (drawn, pattern) => drawn.filter((el) => pattern.test(el.styles.id ?? ""));
+/** The text a drawn record shows, its children's included. */
+const said = (record) => record.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("");
+const pressClick = (el) => {
+  const cx = { notified: 0, stopped: 0, notify() { this.notified++; }, stop_propagation() { this.stopped++; } };
+  el.styles.on_click({}, cx);
+  return cx;
+};
+
+test("the search field shows one pill per dimension, each with its own id, its text, and a tooltip listing its values", () => {
+  const { drawn } = filtered({ conditions: [agentKind, blocked, done] });
+  const shown = byId(drawn, /^recall-pill-[a-z]+$/);
+  assert.deepEqual(shown.map((el) => [el.styles.id, said(el).replace("×", ""), el.styles.tooltip]), [
+    ["recall-pill-kind", "agent", "agent"],
+    ["recall-pill-status", "Status 2", "needs you, finished"],
+  ]);
+});
+
+test("a click on a pill opens the menu; a click on its × removes its dimension and goes no further", () => {
+  const onPill = filtered({ conditions: [agentKind, blocked] });
+  const [pill] = byId(onPill.drawn, /^recall-pill-status$/);
+  assert.equal(pressClick(pill).notified, 1);
+  assert.deepEqual(onPill.nav.filter, { conditions: [agentKind, blocked], mode: "menu" });
+
+  const onRemove = filtered({ conditions: [agentKind, blocked, done] });
+  const [remove] = byId(onRemove.drawn, /^recall-pill-status-remove$/);
+  assert.equal(remove.styles.cursor_pointer, true);
+  assert.deepEqual(remove.hover, { bg: "hover", text_color: "foreground" });
+  const cx = pressClick(remove);
+  assert.equal(cx.stopped, 1, "the pill under the × does not also open the menu");
+  assert.deepEqual(onRemove.nav.filter, { conditions: [agentKind], mode: "none" });
+});
+
+const options = (drawn) => byId(drawn, /^recall-option-/);
+
+test("the menu shows only while it is open: Status and Kind, each option with its own id, its letter and its name", () => {
+  assert.deepEqual(options(filtered().drawn), []);
+  const { drawn } = filtered({ mode: "menu" });
+  assert.deepEqual(options(drawn).map((el) => [el.styles.id, said(el)]), [
+    ["recall-option-status-blocked", "nneeds you"], ["recall-option-status-done", "ffinished"],
+    ["recall-option-status-working", "wworking"], ["recall-option-status-idle", "iidle"],
+    ["recall-option-kind-agent", "aagent"], ["recall-option-kind-pane", "ppane"],
+    ["recall-option-kind-tab", "ttab"], ["recall-option-kind-space", "sspace"],
+  ]);
+  const lines = drawn.filter((el) => ["Status", "Kind"].includes(strings(el)));
+  assert.deepEqual(lines.map(strings), ["Status", "Kind"]);
+});
+
+test("in the menu, applied options look pressed and the others do not; x clear all is offered only when something is applied", () => {
+  const { drawn } = filtered({ mode: "menu", conditions: [done, agentKind] });
+  const look = (el) => `${el.styles.bg ?? "-"} ${el.styles.border_color ?? "-"}`;
+  const pressed = options(drawn).filter((el) => look(el) === "selected accent").map((el) => el.styles.id);
+  assert.deepEqual(pressed, ["recall-option-status-done", "recall-option-kind-agent"]);
+  const [clear] = byId(drawn, /^recall-option-clear$/);
+  assert.equal(said(clear), "xclear all");
+  assert.deepEqual(byId(filtered({ mode: "menu" }).drawn, /^recall-option-clear$/), []);
+});
+
+test("every option in the menu lights up under the pointer, with a hand, and has its own id", () => {
+  const { drawn } = filtered({ mode: "menu", conditions: [blocked] });
+  const lit = drawn.filter((el) => Object.keys(el.hover).length);
+  assert.deepEqual(lit.filter((el) => !el.styles.id).map((el) => el.kind), []);
+  const ids = options(drawn).map((el) => el.styles.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const el of options(drawn)) {
+    assert.equal(el.styles.cursor_pointer, true, el.styles.id);
+    assert.ok(el.hover.bg, el.styles.id);
+  }
+});
+
+test("a click on an option applies it, or removes it, and closes the menu; a click on clear all clears; neither reaches the row under it", () => {
+  const apply = filtered({ mode: "menu", conditions: [blocked] });
+  const cx = pressClick(byId(apply.drawn, /^recall-option-kind-agent$/)[0]);
+  assert.equal(cx.stopped, 1);
+  assert.equal(cx.notified, 1);
+  assert.deepEqual(apply.nav.filter, { conditions: [blocked, agentKind], mode: "none" });
+
+  const remove = filtered({ mode: "menu", conditions: [blocked, agentKind] });
+  pressClick(byId(remove.drawn, /^recall-option-status-blocked$/)[0]);
+  assert.deepEqual(remove.nav.filter, { conditions: [agentKind], mode: "none" });
+
+  const clear = filtered({ mode: "menu", conditions: [blocked, agentKind] });
+  assert.equal(pressClick(byId(clear.drawn, /^recall-option-clear$/)[0]).stopped, 1);
+  assert.deepEqual(clear.nav.filter, { conditions: [], mode: "none" });
+});
+
+const shownText = (drawn) => drawn.map(strings).filter(Boolean);
+
+test("an empty list under a Filter says the conditions emptied it: nothing matches under them, or nothing is under them", () => {
+  assert.ok(shownText(filtered({ conditions: [blocked], query: "zzz" }).drawn).includes("Nothing matches under these conditions"));
+  assert.ok(shownText(filtered({ conditions: [{ dim: "status", value: "idle" }, { dim: "kind", value: "tab" }] }).drawn).includes("Nothing under these conditions"));
+  // Without a Filter, All still offers Clues for a query nothing matches.
+  assert.ok(shownText(filtered({ query: "zzz" }).drawn).includes('Search Clues for "zzz"'));
+});
+
+test("with a Filter applied on All, the search field's placeholder says the search is within it", () => {
+  const plain = searchPlaceholder({ category: "all", filter: { conditions: [], mode: "none" } });
+  const within = searchPlaceholder({ category: "all", filter: { conditions: [blocked], mode: "none" } });
+  assert.equal(plain, "Type to search");
+  assert.equal(within, "Type to search these");
+  assert.equal(searchPlaceholder({ category: "tabs", filter: { conditions: [blocked], mode: "none" } }), plain);
+});
+
+/** The footer's key chips, as [keys, what they do]. */
+function footerChips(drawn) {
+  const footer = drawn.find((el) => el.styles.border_t && el.styles.bg === "chrome");
+  return footer.children.map((c) => drawnElements(c)[0]).filter((el) => el?.children.length === 2)
+    .map((el) => el.children.map(textOf));
+}
+
+test("the footer's key chips follow the mode: ⌃F filter on All, ⌫ and ⌃U once something is applied, the menu's own keys while it is open", () => {
+  const labels = (state) => footerChips(filtered(state).drawn).map(([keys, label]) => `${keys} ${label}`);
+  assert.deepEqual(labels(), ["⏎ open", "↑↓ move", "⇥ category", "⌃F filter", "esc close"]);
+  assert.deepEqual(labels({ conditions: [blocked] }), ["⏎ open", "↑↓ move", "⇥ category", "⌃F filter", "⌫ remove", "⌃U clear all", "esc close"]);
+  assert.deepEqual(labels({ conditions: [blocked], query: "cart" }), ["⏎ open", "↑↓ move", "⇥ category", "⌃F filter", "esc clear"]);
+  assert.deepEqual(labels({ conditions: [blocked], mode: "menu" }), ["a–z apply", "⇧a–z apply, stay", "x clear all", "esc back"]);
+  assert.deepEqual(labels({ mode: "menu" }), ["a–z apply", "⇧a–z apply, stay", "esc back"]);
+  assert.deepEqual(labels({ conditions: [blocked], category: "tabs" }), ["⏎ open", "↑↓ move", "⇥ category", "esc close"]);
+});
+
+test("the menu's Esc chip is a plain chip: it does not close the dialog", () => {
+  const { drawn } = filtered({ mode: "menu" });
+  assert.deepEqual(byId(drawn, /^recall-esc-footer$/), []);
+});
+
+test("vim-style navigation calls `/` search, now that Filter names something else", () => {
+  const navigation = drawnElements(dialog({ mode: "navigation" }));
+  assert.ok(shownText(navigation).includes("/ to search"));
+  assert.ok(footerChips(navigation).some(([keys, label]) => keys === "/" && label === "search"));
+});
+
+// The search field takes ⌫ before the dialog hears it. With pills and an
+// empty query, the field sits in a key context of its own, so a binding
+// there can hand ⌫ to the Filter; with a query typed, ⌫ deletes as always.
+test("with pills and an empty query the search field sits in the key context that hands ⌫ to the Filter, and only then", () => {
+  const contexts = (state) => filtered(state).drawn.map((el) => el.styles.key_context).filter((c) => c === PILLS_CONTEXT);
+  assert.deepEqual(contexts({ conditions: [blocked] }), [PILLS_CONTEXT]);
+  assert.deepEqual(contexts({ conditions: [blocked], query: "cart" }), []);
+  assert.deepEqual(contexts({}), []);
+  assert.deepEqual(contexts({ conditions: [blocked], category: "tabs" }), []);
+});
+
+test("no pills show on a category other than All, whatever All's Filter holds", () => {
+  const { drawn } = filtered({ conditions: [agentKind, blocked], category: "tabs" });
+  assert.deepEqual(byId(drawn, /^recall-pill-/), []);
 });

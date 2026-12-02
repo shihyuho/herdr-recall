@@ -21,7 +21,8 @@
 export const CATEGORY_IDS = ["all", "spaces", "tabs", "panes", "agents", "clues"];
 const CATEGORY_ALIASES = { workspaces: "spaces", workspace: "spaces", ws: "spaces", others: "clues" };
 
-export const ACTIONS = ["next_category", "previous_category", "move_up", "move_down", "select", "dismiss", "force_quit", "backspace"];
+// `filter` opens All's Filter menu; `clear` clears the query, then the Filter.
+export const ACTIONS = ["next_category", "previous_category", "move_up", "move_down", "select", "dismiss", "force_quit", "backspace", "filter", "clear"];
 export const DEFAULT_KEYS = {
   next_category: ["tab"],
   previous_category: ["shift-tab"],
@@ -31,6 +32,8 @@ export const DEFAULT_KEYS = {
   dismiss: ["escape"],
   force_quit: ["ctrl-c"],
   backspace: ["backspace"],
+  filter: ["ctrl-f"],
+  clear: ["ctrl-u"],
 };
 const MODAL_ACTIONS = ["move_up", "move_down", "next_category", "previous_category"];
 
