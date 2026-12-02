@@ -16,8 +16,12 @@
 // - options.clueData: the clues read so far for Clues
 //   ({ paneState, content, procs, listeners }, see clues.js).
 //
-// - rows: [{ item, hits }] in display order; `hits[fieldKey]` lists the
-//   highlighted code points of that field. Typed, every category but Clues
+// - rows: [{ item, hits, previous }] in display order; `hits[fieldKey]`
+//   lists the highlighted code points of that field. `previous` is true on
+//   the one row Enter goes back to (the row `selected` names) while nothing
+//   is typed, in every category but Clues, and on no row when every row is
+//   where you are; the navigator tags it, and tags where you are now
+//   (`item.current`). Typed, every category but Clues
 //   sorts its matches into two tiers (ADR 0002): rows where every term
 //   appears unbroken in some field, then the rest, each tier in the order
 //   the list has with nothing typed. Clues keeps its own order.
@@ -74,5 +78,9 @@ export function listView(category, snap, query, options = {}) {
   if (category === "all" && query.trim() && !rows.length && options.cluesAvailable !== false) {
     rows.push({ item: { kind: "to-clues", key: "to-clues", title: `Search Clues for "${query.trim()}"`, actions: [] }, hits: {} });
   }
-  return { rows, count: matched, total: items.length, selected: openingRow(rows), label: null, fitTo: items };
+  const selected = openingRow(rows);
+  // Nothing typed, the row opened on is where Enter goes back to: say so,
+  // unless it is only the first row because every row is where you are.
+  if (!query.trim() && rows.length && !rows[selected].item.current) rows[selected].previous = true;
+  return { rows, count: matched, total: items.length, selected, label: null, fitTo: items };
 }

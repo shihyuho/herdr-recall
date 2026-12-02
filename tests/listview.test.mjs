@@ -812,3 +812,51 @@ test("Tabs: a hidden title holding the term unbroken puts its tab in the unbroke
   snap.agents.find((a) => a.address === "t-hooks").title = "~/code/zeb-ra-feed";
   assert.deepEqual(keys(listView("tabs", snap, "zebra")), ["tab:tb-refunds", "tab:tb-hooks"]);
 });
+
+// The `previous` tag: with nothing typed, the row Enter goes back to says
+// so, in every category, so a `⌘E` `⏎` pressed without looking can be seen.
+const previousKeys = (view) => view.rows.filter((r) => r.previous).map((r) => r.item.key);
+
+// town(): you are in checkout's agent; before it you were in refunds' pane.
+const PREVIOUS = {
+  all: "pane:p-ref", spaces: "space:sp-api", tabs: "tab:tb-refunds", panes: "pane:p-ref",
+  // no other agent was ever focused, so the blocked one leads the rest
+  agents: "agent:t-hooks",
+};
+
+for (const [category, key] of Object.entries(PREVIOUS)) {
+  test(`${category}, nothing typed: exactly one row is previous, the one the list opens on`, () => {
+    const view = listView(category, town(), "");
+    assert.deepEqual(previousKeys(view), [key]);
+    assert.equal(view.rows[view.selected].item.key, key);
+  });
+}
+
+test("no row is previous once a query is typed, even the one it selects; clearing the query brings the tag back", () => {
+  // `refunds` matches refunds' pane, the place you were before
+  for (const category of ["all", "tabs", "panes"]) {
+    const typed = listView(category, town(), "refunds");
+    assert.ok(typed.rows.some((r) => r.item.key === PREVIOUS[category]), category);
+    assert.deepEqual(previousKeys(typed), [], category);
+    assert.deepEqual(previousKeys(listView(category, town(), "")), [PREVIOUS[category]], category);
+  }
+  assert.deepEqual(previousKeys(listView("all", town(), "   ")), [PREVIOUS.all], "only spaces is nothing typed");
+});
+
+// The `current` tag needs no flag of its own: a row is where you are now.
+test("All, typed or not: where you are is the agent, its tab's row and its space's row", () => {
+  const current = (view) => view.rows.filter((r) => r.item.current).map((r) => r.item.key);
+  assert.deepEqual(current(listView("all", town(), "")), ["agent:t-cart", "tab:tb-checkout", "space:sp-web"]);
+  assert.deepEqual(current(listView("all", town(), "store")), ["agent:t-cart", "tab:tb-checkout", "space:sp-web"]);
+});
+
+test("when every row is where you are, the list opens on the first and no row is previous", () => {
+  // world() has one agent; you are in it
+  const snap = world();
+  snap.agents[0].focused = true;
+  const view = listView("agents", snap, "");
+  assert.deepEqual(keys(view), ["agent:t1"]);
+  assert.equal(view.rows[0].item.current, true);
+  assert.equal(view.selected, 0);
+  assert.deepEqual(previousKeys(view), []);
+});

@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CATEGORY_IDS, DEFAULT_KEYS } from "../mods/recall/lib/config.js";
 import { listView } from "../mods/recall/lib/listview.js";
-import { world } from "./fixtures.mjs";
+import { world, town } from "./fixtures.mjs";
 import { drawnElements, drawnRows } from "./herdr-runtime.mjs";
 
 const { navigator } = await import("../mods/recall/ui.js");
@@ -68,21 +68,94 @@ function nameParts(row) {
   }));
 }
 
+/** A row's name parts without the `previous` and `current` tags, which have tests of their own. */
+const untagged = (row) => nameParts(row).filter(({ text }) => !TAGS.has(text));
+
 test("an unnamed tab's row draws its pane list after its name, at 12px in the dim color; a named tab's row draws its name alone", () => {
-  const drawn = drawnRows(dialog()).map((row) => nameParts(row).map(({ text, size }) => [text, size]));
+  const drawn = drawnRows(dialog()).map((row) => untagged(row).map(({ text, size }) => [text, size]));
   // world(), Tabs: web's unnamed tab 1 (an agent), the named server, api's unnamed tab 1 (nvim).
   assert.deepEqual(drawn.map((parts) => JSON.stringify(parts)).sort(), [
     [["1", null], ["fix login bug", 12]],
     [["1", null], ["nvim main.go", 12]],
     [["server", null]],
   ].map((parts) => JSON.stringify(parts)).sort());
-  const web = drawnRows(dialog()).map(nameParts).find((parts) => parts[1]?.text === "fix login bug");
+  const web = drawnRows(dialog()).map(untagged).find((parts) => parts[1]?.text === "fix login bug");
   assert.deepEqual(web[1].runs, [["fix login bug", "dim", false]]);
 });
 
 test("a search's matched letters in a pane list take the accent color, semibold; the rest stays dim", () => {
   const [row] = drawnRows(dialog({}, "login"));
   assert.deepEqual(nameParts(row)[1].runs, [["fix ", "dim", false], ["login", "accent", true], [" bug", "dim", false]]);
+});
+
+/** Any category of any snapshot, drawn with its view's opening selection. */
+function shown(category, snap, query = "", options = {}) {
+  const view = listView(category, snap, query, options);
+  return navigator({
+    category, categories: CATEGORY_IDS, rows: view.rows, at: view.selected,
+    scroll: {}, input: {}, mode: "type", agentSort: "mru",
+    widths: { name: 200, location: 120, folder: 160, branch: 80, status: 60 },
+    resizing: null, keys: DEFAULT_KEYS, configError: null, scale: 1, query,
+  }, { view, loading: false });
+}
+
+/** Each row's name box as texts, by row key: the name first, then what follows it. */
+const nameTexts = (dialog) => Object.fromEntries(drawnRows(dialog)
+  .map((row) => [row.styles.id.replace(/^recall-row-/, ""), nameParts(row).map((part) => part.text)]));
+const TAGS = new Set(["previous", "current"]);
+const tagsOf = (dialog) => Object.fromEntries(Object.entries(nameTexts(dialog))
+  .map(([key, texts]) => [key, texts.filter((text) => TAGS.has(text))])
+  .filter(([, tags]) => tags.length));
+
+// town(): you are in checkout's agent, and were in refunds' pane before it.
+test("All, nothing typed: the row Enter goes back to says previous right after its name; where you are says current, on its tab's and space's rows too", () => {
+  const texts = nameTexts(shown("all", town()));
+  assert.deepEqual(texts["pane:p-ref"], ["payments-api › refunds › nvim ledger.go", "previous"]);
+  assert.deepEqual(texts["agent:t-cart"].slice(0, 2), ["storefront › checkout › fix cart rounding", "current"]);
+  assert.deepEqual(texts["tab:tb-checkout"].slice(0, 2), ["storefront › checkout", "current"]);
+  assert.deepEqual(texts["space:sp-web"], ["storefront", "current"]);
+  assert.deepEqual(tagsOf(shown("all", town())), {
+    "pane:p-ref": ["previous"], "agent:t-cart": ["current"], "tab:tb-checkout": ["current"], "space:sp-web": ["current"],
+  });
+});
+
+test("typed, no row says previous, and where you are still says current", () => {
+  assert.deepEqual(tagsOf(shown("all", town(), "store")), {
+    "agent:t-cart": ["current"], "tab:tb-checkout": ["current"], "space:sp-web": ["current"],
+  });
+  assert.deepEqual(tagsOf(shown("panes", town(), "refunds")), {});
+});
+
+test("every category tags its rows the same way", () => {
+  assert.deepEqual(tagsOf(shown("tabs", town())), { "tab:tb-checkout": ["current"], "tab:tb-refunds": ["previous"] });
+  assert.deepEqual(tagsOf(shown("spaces", town())), { "space:sp-web": ["current"], "space:sp-api": ["previous"] });
+  assert.deepEqual(tagsOf(shown("agents", town())), { "agent:t-cart": ["current"], "agent:t-hooks": ["previous"] });
+});
+
+test("Clues' rows carry neither tag, not even the row for the pane you are in", () => {
+  const snap = world();
+  snap.focused = { ...snap.focused, tab: "tb1", pane: "p1", terminal: "t1" };
+  const clueData = { paneState: new Map([["p1", { cwd: "/w", command: "claude", ssh: null, shellPid: 10 }], ["p3", { cwd: "/a", command: "nvim main.go", ssh: null, shellPid: 30 }]]), content: new Map(), procs: null, listeners: null };
+  const view = listView("clues", snap, "", { clueData });
+  assert.ok(view.rows.some((r) => r.item.current), "the pane you are in has a clue row");
+  assert.deepEqual(tagsOf(shown("clues", snap, "", { clueData })), {});
+});
+
+/** The tag a row draws after its name, as a record. */
+const tagOf = (dialog, key, text) => drawnRows(dialog).filter((row) => row.styles.id === `recall-row-${key}`)
+  .flatMap((row) => row.children.flatMap((c) => drawnElements(c))).find((el) => strings(el) === text);
+
+test("a tag is small and outlined: previous in the accent color, current in the working color", () => {
+  const dialog = shown("all", town());
+  const previous = tagOf(dialog, "pane:p-ref", "previous");
+  const current = tagOf(dialog, "agent:t-cart", "current");
+  for (const tag of [previous, current]) {
+    assert.ok(tag.styles.border_1, "outlined");
+    assert.ok(tag.styles.text_size < 13, "smaller than the name");
+    assert.ok(tag.styles.flex_none, "never squeezed");
+  }
+  assert.equal(previous.styles.text_color, "accent");
+  assert.equal(current.styles.text_color, "working");
 });
 
 // Herdr tells an element how wide it was laid out only when the element

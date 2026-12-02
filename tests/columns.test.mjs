@@ -8,8 +8,9 @@ import {
   MAX_WIDTH, columnNeeds, dragWidth, drawnListWidth, fitColumns, headWidths, loadKept, location, newMeasure, shownColumns,
 } from "../mods/recall/lib/columns.js";
 import { buildItems } from "../mods/recall/lib/items.js";
+import { listView } from "../mods/recall/lib/listview.js";
 import { metricsFor, textWidth } from "../mods/recall/lib/textwidth.js";
-import { world } from "./fixtures.mjs";
+import { town, world } from "./fixtures.mjs";
 
 const GEIST = metricsFor("Geist");
 
@@ -47,6 +48,16 @@ test("the name needs its path and itself, not the agent's last message", () => {
   assert.equal(needs.name, textWidth("web › server › fix login bug", 13, GEIST));
   const chatty = { ...row, message: "ran the whole suite twice and both runs came back green, so the fix holds" };
   assert.equal(columnNeeds([chatty], PANE_HEADS, GEIST).name, needs.name);
+});
+
+test("the name needs no room for its `current` or `previous` tag: like a last message, the tag shows in what is left", () => {
+  const view = listView("all", town(), "");
+  const current = view.rows.find((r) => r.item.key === "space:sp-web");
+  const previous = view.rows.find((r) => r.item.key === "pane:p-ref");
+  assert.ok(current.item.current && previous.previous, "town(): you are in storefront, and were in refunds' pane");
+  assert.equal(columnNeeds([current.item], PANE_HEADS, GEIST).name, textWidth("storefront", 13, GEIST));
+  assert.equal(columnNeeds([previous.item], PANE_HEADS, GEIST).name, textWidth("payments-api › refunds › nvim ledger.go", 13, GEIST));
+  assert.equal(columnNeeds(view.fitTo, PANE_HEADS, GEIST).name, columnNeeds(view.fitTo.map((i) => ({ ...i, current: false })), PANE_HEADS, GEIST).name);
 });
 
 test("an unnamed tab's name needs its Tab name, not its pane list", () => {

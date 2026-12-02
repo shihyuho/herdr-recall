@@ -2,7 +2,9 @@
 // title and the search box, then an icon rail of the categories beside a
 // table of the rows: name, location, folder, branch and status. On All the
 // name is led by its path (`space › tab › `) and there is no location
-// column. Each column is as wide as what the category lists needs
+// column. A name is followed by a `previous` tag on the row Enter goes
+// back to and a `current` tag where you are. Each column is as wide as
+// what the category lists needs
 // (nav.widths, from lib/columns.js). Dragging the edge left of a head sets
 // that column's width (a double-click on it lets it fit again). A
 // one-line footer under them names the keys.
@@ -28,6 +30,7 @@ import {
   CELL_TEXT, HEAD_TEXT, LAYOUT, NAME_GAP, NESTED_INDENT, STATUS_TEXT, headLabel, location, shownColumns,
 } from "./lib/columns.js";
 import { STATUS_WORD } from "./lib/items.js";
+import { fade } from "./lib/look.js";
 
 // Each category's rail label, header title and rail icon (icons/<icon>.svg).
 const CATEGORY = {
@@ -214,7 +217,24 @@ function columnHead(t, u, nav) {
     .child(div().w(u(LAYOUT.badge)).flex_none());
 }
 
-function row(t, u, nav, { item, hits }, on) {
+/**
+ * A small outlined word after a row's name: `previous` in the accent color
+ * for the row Enter goes back to, `current` in a faint shade of the working
+ * color for where you are, quiet since it is on every row you are in. It is
+ * no part of the room the name column asks for.
+ */
+const TAG_LOOK = {
+  previous: (t) => ({ text: t.accent, border: fade(t.accent, 0.55), bg: null }),
+  current: (t) => ({ text: fade(t.working, 0.75), border: fade(t.working, 0.3), bg: fade(t.working, 0.06) }),
+};
+function tag(t, u, word) {
+  const look = TAG_LOOK[word](t);
+  return div().flex_none().px(u(6)).h(u(16)).flex().items_center().rounded(u(5)).border_1().border_color(look.border)
+    .when(Boolean(look.bg), (el) => el.bg(look.bg))
+    .text_size(u(10.5)).text_color(look.text).child(word);
+}
+
+function row(t, u, nav, { item, hits, previous }, on) {
   const isClueRow = item.kind === "clue" || item.kind === "hint";
   const cell = (key, text, color) => sized(div(), u, nav, key).truncate().text_size(u(CELL_TEXT)).text_color(color).child(text || "");
   const cells = {
@@ -246,6 +266,10 @@ function row(t, u, nav, { item, hits }, on) {
         .when(Boolean(item.crumb), (el) => el.child(highlighted(item.crumb, hits.where, t.dim, t.accent)))
         .child(highlighted(item.title, titleHits(item, hits), item.kind === "hint" ? t.dim : t.foreground, t.accent)
           .when(Boolean(item.current), (d) => d.font_semibold())))
+      // Where you are, and where Enter goes back to (listView flags it);
+      // Clues' rows are clues, not places, and carry neither.
+      .when(!isClueRow && Boolean(item.current), (el) => el.child(tag(t, u, "current")))
+      .when(Boolean(previous), (el) => el.child(tag(t, u, "previous")))
       .when(item.kind === "hint", (el) => el.child(div().flex_none().text_color(t.blocked).child(`(${item.reason})`)))
       // An unnamed tab's panes, in what room is left; it is the `panes`
       // field, so that field's hits light up inside it.
