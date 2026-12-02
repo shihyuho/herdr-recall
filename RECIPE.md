@@ -24,6 +24,7 @@ This file is the brief: enough to build Recall from an empty folder. The files n
     - location ("space › tab", the tab by its Tab name) in muted 12px, folder and branch in dim 12px;
     - "needs you" (blocked color) or "finished" (done color) right-aligned in STATUS;
     - a 16px space badge: the space's first letter, white and bold, on the space's color.
+  - **The pinned row.** On All, when the Filter leaves out the place Enter goes back to and nothing is typed, that row sits first anyway (see The Filter under How it behaves). Its name is in the muted color, where the other rows' are in the foreground, and never semibold; its path stays dim and its `previous` tag stays in the accent color. A 1px rule in the border color runs along its bottom edge, inset 8px from each end, drawn over the row so the row keeps its 30px.
   - **Column widths.** LOCATION, FOLDER, BRANCH and STATUS are each as wide as their longest value needs, and the name takes the rest.
     - The longest value is looked for in every row the category lists, whatever is typed, so the columns hold still while typing. Clues has rows only from its search, so there it is the rows found.
     - A column is never narrower than its own head, nor wider than 520px.
@@ -32,7 +33,7 @@ This file is the brief: enough to build Recall from an empty folder. The files n
     - A folder too long for its column is cut at its start (`…/payments-api/feat/webhook-retry`), since what tells two paths apart is at their end. Every other cell is cut at its end.
     - On a dialog too narrow even for the heads, LOCATION, FOLDER and BRANCH narrow in proportion to leave the name 200px, or what it asked for if that is less.
   - A linked worktree's space sits indented under its main checkout and reads "repo ⎇ branch".
-  - Empty states read "Reading panes…", "Nothing matches" or "Nothing here yet". The exception is All with a query nothing matches, when Clues is one of the visible categories: it shows one selected row, a search glass and `Search Clues for "<query>"`; opening it (Enter or click) switches to Clues and leaves the query in the search field. Otherwise All shows "Nothing matches". Under a Filter, All offers no Clues row: it reads "Nothing matches under these conditions" with a query, and "Nothing under these conditions" without one.
+  - Empty states read "Reading panes…", "Nothing matches" or "Nothing here yet". The exception is All with a query nothing matches, when Clues is one of the visible categories: it shows one selected row, a search glass and `Search Clues for "<query>"`; opening it (Enter or click) switches to Clues and leaves the query in the search field. Otherwise All shows "Nothing matches". Under a Filter, All offers no Clues row: it reads "Nothing matches under these conditions" with a query, and "Nothing under these conditions" without one when there is no pinned row either.
 - **Footer**, 28px high on the chrome background with a top border: the keys worth knowing now as small key chips with dim labels (`⏎ open`, `↑↓ move`, `⇥ category`, `⌃S sort` on Agents, `esc close` at the right, which can be clicked like the header's "Esc" while it reads close, not while it reads `esc clear`; the other chips are plain labels). On All, `⌃F filter` joins them, and with a Filter applied and nothing typed, `⌫ remove` and `⌃U clear all` too. While the menu is open they read `a–z apply`, `⇧a–z apply, stay`, `/ space by name`, `x clear all` when something is applied, and `esc back`, a plain chip. While picking spaces they read `type space name`, `←→↑↓ move`, `⏎ apply, next` and `esc done`, a plain chip. In vim-style navigation, `/ search` joins them, and the empty search field reads "/ to search". A broken `recall.json` shows its error here in the blocked color.
 
 ## How it behaves
@@ -106,6 +107,11 @@ This file is the brief: enough to build Recall from an empty folder. The files n
   - Here is kept as here, not as a space: it is the space you are in each time the list is built, so the same condition follows you from space to space.
   - Conditions in one dimension keep a row that meets any of them; conditions in different dimensions must all be met.
   - The query then searches only the rows the Filter leaves, in the same two tiers and the same untyped order (ADR 0002). The total is the rows the Filter leaves and the count the matches among them, so `n/total` reads against that total.
+  - **The previous place stays first** (ADR 0003). `⌘E` `⏎` is pressed without looking, so a Filter left applied must not send it somewhere else. The previous place is the first row of All's untyped, unfiltered order that is not where you are. When a Filter is applied, nothing is typed and the previous place does not pass, that row is listed first anyway, pinned: it carries its `previous` tag, it is the row selected on open, it is drawn apart from the rows the Filter leaves (see The pinned row), and it is outside the count and the total. Opening it goes there, as any row does.
+    - Typing removes it, since a query shows only what the Filter and the query leave; clearing the query brings it back.
+    - When the previous place passes the Filter there is no pinned row: it is already the first row that is not where you are, and the list opens on it as it would without the Filter.
+    - When there is no previous place (every row is where you are), there is no pinned row.
+    - When the Filter leaves nothing else, the pinned row is the only row and the count reads `0`.
   - The columns fit what All lists without the Filter, so applying one does not move them.
   - Every other category lists what it does without one, and `⌃F` does nothing there.
 - **Agent status.**
@@ -158,7 +164,7 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
   - `main.js`: the view and its state;
   - `ui.js`: the drawing, tested by the command below against a stand-in for Herdr's runtime (`tests/herdr-runtime.mjs`);
   - `lib/`: pure functions, tested with `node --test 'tests/*.test.mjs'`:
-    - `listview.js` for what a category shows: its rows with their highlights, the total, the opening selection and which row is previous, All's under its Filter;
+    - `listview.js` for what a category shows: its rows with their highlights, the total, the opening selection and which row is previous, All's under its Filter with the previous place pinned when the Filter leaves it out;
     - `filter.js` for the Filter: which rows its conditions keep, what each key and click does to it (a reducer from a state, `{ conditions, mode }`, with the name typed and the framed space while picking, and an event to the next state), its pills, its menu, the spaces the picker lists, and moving a frame a line up or down among wrapped chips;
     - `chipflow.js` for where wrapped chips fall in the panel under the header: each one's line and horizontal middle, from the widths textwidth.js works out;
     - `items.js` for the rows of each category, All's included;
@@ -249,3 +255,4 @@ CI checks Recall with `herdr-app check` on the five latest Herdr releases from 0
 - On Spaces, Tabs, Panes, Agents and Clues, `⌃F` does nothing and no pills show.
 - On All, `⌃F` `h` leaves the rows of the space you are in, under an `in here (<its name>)` pill; going to another space and reopening, the same pill leaves that space's rows. A linked worktree's rows are not its main checkout's.
 - On All with `cart` typed, `⌃F` `/` empties the field to "Space name" and lists every space in Herdr's order, the count reading `n/n`; typing `api` lists the spaces holding those letters, the ones with `api` unbroken first, and the count reads matches over spaces. Enter applies the framed space and frames the next; Enter again applies that one too, and the menu (`⌃F`) then shows both pressed. Left, Right, Up and Down move the frame, Up and Down by the lines as drawn, also on a narrow window and at a high zoom. Escape, or Backspace with the name empty, ends picking with `cart` back in the field. Clicking a space applies it and ends picking. Each space lights up under the pointer at once.
+- On All, go from a shell pane to an agent, then `⌃F` `a`: the shell pane's row sits first, selected, tagged `previous`, its name dimmer than the agents' with a rule under it, and the count reads only the agents. Enter goes back to the shell pane. Typing removes the row, and clearing the query brings it back. With `⌃F` `p` instead, the shell pane passes, and the list opens on it with no rule.

@@ -128,3 +128,22 @@ export function town() {
     worktrees: null,
   };
 }
+
+/**
+ * One space, one tab, one bare shell, and you are in it: All lists only
+ * where you are, so there is no previous place.
+ */
+export function alone() {
+  const only = tab("tb-only", 1);
+  const solo = space("sp-solo", 1, "solo", [only], { active: true });
+  return {
+    spaces: [solo],
+    panes: [pane("p-only", "tb-only", { terminal: "t-only", cwd: `${HOME}/code/solo`, focused: true })],
+    agents: [],
+    terminals: [],
+    focused: { space: "sp-solo", tab: "tb-only", pane: "p-only", terminal: "t-only", shown: null, agent: null, cwd: `${HOME}/code/solo` },
+    history: mru.empty(),
+    home: HOME,
+    worktrees: null,
+  };
+}
