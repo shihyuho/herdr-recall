@@ -3,7 +3,9 @@
 // table of the rows: name, location, folder, branch and status. On All the
 // name is led by its path (`space › tab › `) and there is no location
 // column. A name is followed by a `previous` tag on the row Enter goes
-// back to and a `current` tag where you are. Each column is as wide as
+// back to and a `current` tag where you are. A pinned row (the previous
+// place, kept first though All's Filter leaves it out) has a quieter name
+// and a rule under it. Each column is as wide as
 // what the category lists needs
 // (nav.widths, from lib/columns.js). Dragging the edge left of a head sets
 // that column's width (a double-click on it lets it fit again). A
@@ -287,7 +289,16 @@ function tag(t, u, word) {
     .text_size(u(10.5)).text_color(look.text).child(word);
 }
 
-function row(t, u, nav, { item, hits, previous }, on) {
+/**
+ * The rule under the pinned row: a hairline along its bottom edge, inset
+ * from its ends. It is drawn over the row, out of the layout, so the row
+ * keeps the height the virtual list sizes every row at.
+ */
+function pinRule(t, u) {
+  return div().absolute().bottom(0).left(u(LAYOUT.pad)).right(u(LAYOUT.pad)).h(1).bg(t.border);
+}
+
+function row(t, u, nav, { item, hits, previous, pinned }, on) {
   const isClueRow = item.kind === "clue" || item.kind === "hint";
   const cell = (key, text, color) => sized(div(), u, nav, key).truncate().text_size(u(CELL_TEXT)).text_color(color).child(text || "");
   const cells = {
@@ -300,7 +311,12 @@ function row(t, u, nav, { item, hits, previous }, on) {
   // The id is what makes the light follow the pointer: Herdr draws a frame
   // for a hover only on an element it keeps state for, and without one the
   // light waits for the next frame something else asks for.
+  // The pinned row is the previous place, listed though the Filter leaves
+  // it out (listView pins it): its name is quieter, and a rule sets it
+  // apart from the rows the Filter leaves.
+  const nameColor = item.kind === "hint" ? t.dim : pinned ? t.muted : t.foreground;
   return h_flex().id(`recall-row-${item.key}`).h(u(ROW)).mx(u(LAYOUT.margin)).px(u(LAYOUT.pad)).gap(u(LAYOUT.gap)).items_center().rounded(u(6))
+    .when(Boolean(pinned), (el) => el.relative())
     .when(on, (el) => el.bg(t.selection))
     // The row under the pointer lights up, except during a column resize,
     // when the pointer only passes over it. A style, not a handler, so the
@@ -317,7 +333,7 @@ function row(t, u, nav, { item, hits, previous }, on) {
         // All's path, dimmed, right before the name; it starts with the
         // `where` field, so that field's hits light up inside it.
         .when(Boolean(item.crumb), (el) => el.child(highlighted(item.crumb, hits.where, t.dim, t.accent)))
-        .child(highlighted(item.title, titleHits(item, hits), item.kind === "hint" ? t.dim : t.foreground, t.accent)
+        .child(highlighted(item.title, titleHits(item, hits), nameColor, t.accent)
           .when(Boolean(item.current), (d) => d.font_semibold())))
       // Where you are, and where Enter goes back to (listView flags it);
       // Clues' rows are clues, not places, and carry neither.
@@ -330,7 +346,8 @@ function row(t, u, nav, { item, hits, previous }, on) {
         .child(highlighted(item.paneList, hits.panes, t.dim, t.accent))))
       .when(Boolean(item.message), (el) => el.child(div().min_w(0).truncate().text_size(u(12)).text_color(t.dim).child(item.message))))
     .children(shownColumns(nav.category).map((key) => cells[key]()))
-    .child(badge(t, item, u(LAYOUT.badge)));
+    .child(badge(t, item, u(LAYOUT.badge)))
+    .when(Boolean(pinned), (el) => el.child(pinRule(t, u)));
 }
 
 function list(t, u, nav, loading) {

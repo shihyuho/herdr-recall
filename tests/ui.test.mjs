@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { CATEGORY_IDS, DEFAULT_KEYS } from "../mods/recall/lib/config.js";
 import { emptyFilter, filterStep } from "../mods/recall/lib/filter.js";
 import { listView } from "../mods/recall/lib/listview.js";
-import { town, world } from "./fixtures.mjs";
+import { alone, town, world } from "./fixtures.mjs";
 import { drawnElements, drawnRows } from "./herdr-runtime.mjs";
 
 const { navigator, searchPlaceholder, PILLS_CONTEXT } = await import("../mods/recall/ui.js");
@@ -96,7 +96,8 @@ function shown(category, snap, query = "", options = {}) {
     category, categories: CATEGORY_IDS, rows: view.rows, at: view.selected,
     scroll: {}, input: {}, mode: "type", agentSort: "mru",
     widths: { name: 200, location: 120, folder: 160, branch: 80, status: 60 },
-    resizing: null, keys: DEFAULT_KEYS, configError: null, scale: 1, query, filter: emptyFilter(),
+    resizing: null, keys: DEFAULT_KEYS, configError: null, scale: 1, query,
+    filter: { ...emptyFilter(), conditions: options.filter ?? [] },
   }, { view, loading: false });
 }
 
@@ -236,7 +237,7 @@ const agentKind = { dim: "kind", value: "agent" };
  * steps its Filter as the real one does, so a click's effect can be read
  * back from `nav.filter`.
  */
-function filtered({ conditions = [], mode = "none", query = "", category = "all", ...state } = {}) {
+function filtered({ conditions = [], mode = "none", query = "", category = "all", snap = town(), ...state } = {}) {
   const nav = {
     category, categories: CATEGORY_IDS, at: 0, scroll: {}, input: {}, mode: "type", agentSort: "mru",
     widths: { name: 200, location: 120, folder: 160, branch: 80, status: 60 },
@@ -245,7 +246,7 @@ function filtered({ conditions = [], mode = "none", query = "", category = "all"
     filterEvent(event) { this.filter = filterStep(this.filter, event, { query: this.query, category: this.category }).filter; },
     ...state,
   };
-  const view = listView(category, town(), query, { filter: nav.filter.conditions });
+  const view = listView(category, snap, query, { filter: nav.filter.conditions });
   nav.rows = view.rows;
   return { nav, drawn: drawnElements(navigator(nav, { view, loading: false })) };
 }
@@ -339,7 +340,12 @@ const shownText = (drawn) => drawn.map(strings).filter(Boolean);
 
 test("an empty list under a Filter says the conditions emptied it: nothing matches under them, or nothing is under them", () => {
   assert.ok(shownText(filtered({ conditions: [blocked], query: "zzz" }).drawn).includes("Nothing matches under these conditions"));
-  assert.ok(shownText(filtered({ conditions: [{ dim: "status", value: "idle" }, { dim: "kind", value: "tab" }] }).drawn).includes("Nothing under these conditions"));
+  // With no previous place to pin (#53), nothing at all is listed.
+  assert.ok(shownText(filtered({ snap: alone(), conditions: [blocked] }).drawn).includes("Nothing under these conditions"));
+  // With one, it is the only row, and the list is not called empty.
+  const pinnedOnly = filtered({ conditions: [{ dim: "status", value: "idle" }, { dim: "kind", value: "tab" }] });
+  assert.deepEqual(pinnedOnly.nav.rows.map((r) => r.item.key), ["pane:p-ref"]);
+  assert.equal(shownText(pinnedOnly.drawn).some((text) => text.startsWith("Nothing")), false);
   // Without a Filter, All still offers Clues for a query nothing matches.
   assert.ok(shownText(filtered({ query: "zzz" }).drawn).includes('Search Clues for "zzz"'));
 });
@@ -394,4 +400,43 @@ test("with pills and an empty query the search field sits in the key context tha
 test("no pills show on a category other than All, whatever All's Filter holds", () => {
   const { drawn } = filtered({ conditions: [agentKind, blocked], category: "tabs" });
   assert.deepEqual(byId(drawn, /^recall-pill-/), []);
+});
+
+// ── the pinned row (#53): the previous place, kept first though the Filter leaves it out ──
+
+// town(): you were in refunds' pane before checkout's agent; it has no
+// status, so a working-only Filter leaves it out and it is pinned.
+const working = { dim: "status", value: "working" };
+const rowOf = (dialog, key) => drawnRows(dialog).find((row) => row.styles.id === `recall-row-${key}`);
+/** What a row draws along its bottom edge, out of the layout and holding nothing: a rule. */
+const rulesOf = (row) => row.children.filter(Boolean).map((c) => drawnElements(c)[0])
+  .filter((el) => el.styles.absolute && el.styles.bottom === 0 && el.styles.h === 1 && !el.children.length);
+
+test("the pinned row's name is drawn dimmer than the rows the Filter leaves: muted where they are in the foreground, and never semibold", () => {
+  const under = shown("all", town(), "", { filter: [working] });
+  const plain = shown("all", town(), "");
+  const runs = (dialog, key) => untagged(rowOf(dialog, key)).flatMap((part) => part.runs);
+  assert.deepEqual(runs(under, "pane:p-ref"), [["payments-api › refunds › ", "dim", false], ["nvim ledger.go", "muted", false]]);
+  // The same row unpinned, and a row the Filter leaves, keep the foreground.
+  assert.deepEqual(runs(plain, "pane:p-ref"), [["payments-api › refunds › ", "dim", false], ["nvim ledger.go", "foreground", false]]);
+  assert.deepEqual(runs(under, "agent:t-plan"), [["infra › plan › ", "dim", false], ["plan redis upgrade", "foreground", false]]);
+  // It still says previous, in the accent color.
+  assert.equal(tagOf(under, "pane:p-ref", "previous").styles.text_color, "accent");
+});
+
+test("a rule runs under the pinned row, inside its height, so the list's rows keep one height; no other row has one", () => {
+  const under = shown("all", town(), "", { filter: [working] });
+  const pinned = rowOf(under, "pane:p-ref");
+  const [rule] = rulesOf(pinned);
+  assert.ok(rule, "the pinned row draws a rule");
+  assert.equal(rule.styles.bg, "border");
+  assert.ok(rule.styles.left > 0 && rule.styles.right > 0, "inset from the row's ends");
+  assert.ok(pinned.styles.relative, "the rule sits on the row, not on the list");
+  assert.equal(pinned.styles.h, 30, "the pinned row is as high as any row");
+  const list = drawnElements(under).find((el) => el.kind === "v_virtual_list");
+  assert.equal(list.args[2], 30, "the list still sizes every row alike");
+  const others = drawnRows(under).filter((row) => row.styles.id !== pinned.styles.id);
+  assert.ok(others.length > 0);
+  assert.deepEqual(others.flatMap(rulesOf), []);
+  assert.deepEqual(drawnRows(shown("all", town(), "")).flatMap(rulesOf), [], "no rule without a pinned row");
 });

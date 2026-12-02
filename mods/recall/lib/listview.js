@@ -24,7 +24,11 @@
 //   the one row Enter goes back to (the row `selected` names) while nothing
 //   is typed, in every category but Clues, and on no row when every row is
 //   where you are; the navigator tags it, and tags where you are now
-//   (`item.current`). Typed, every category but Clues
+//   (`item.current`). On All under a Filter, with nothing typed, when the
+//   Filter leaves out the previous place (the first row of All's untyped,
+//   unfiltered order that isn't where you are), that row comes first
+//   anyway as { item, hits: {}, pinned: true, previous: true }, selected,
+//   and outside `count` and `total` (ADR 0003). Typed, every category but Clues
 //   sorts its matches into two tiers (ADR 0002): rows where every term
 //   appears unbroken in some field, then the rest, each tier in the order
 //   the list has with nothing typed. Clues keeps its own order.
@@ -36,12 +40,14 @@
 //   space); it begins with the `where` field, so `hits.where` lights up
 //   inside it.
 // - count: how many rows match (the header's n in n/total); the Clues offer
-//   row is not a match, so it is 0 when that is all there is.
+//   row and the pinned row are not matches, so it is 0 when that is all
+//   there is.
 // - total: how many rows the category lists with nothing typed (on All,
 //   those the Filter leaves), or null when it shows no total (Clues).
 // - selected: the index of the row to select when the list opens or the
 //   query changes: the first row that isn't where you are now (nor a
-//   clue's reason), typed or not; 0 when there is no such row.
+//   clue's reason), typed or not, so the pinned row when there is one;
+//   0 when there is no such row.
 // - label: the clue-type chip to show beside the query, or null.
 // - fitTo: the items the columns' widths fit: every item the category
 //   lists, whatever is typed or filtered, so the columns hold still.
@@ -86,6 +92,10 @@ export function listView(category, snap, query, options = {}) {
   if (category === "all" && query.trim() && !rows.length && !conditions.length && options.cluesAvailable !== false) {
     rows.push({ item: { kind: "to-clues", key: "to-clues", title: `Search Clues for "${query.trim()}"`, actions: [] }, hits: {} });
   }
+  // The previous place, left out by the Filter with nothing typed: listed
+  // first anyway, so a blind ⌘E ⏎ still goes back (ADR 0003). Not a match.
+  const back = conditions.length && !query.trim() ? items.find((i) => !i.current) : null;
+  if (back && !passes(back, conditions)) rows.unshift({ item: back, hits: {}, pinned: true });
   const selected = openingRow(rows);
   // Nothing typed, the row opened on is where Enter goes back to: say so,
   // unless it is only the first row because every row is where you are.
