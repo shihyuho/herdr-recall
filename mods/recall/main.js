@@ -554,6 +554,10 @@ export default class Recall extends View {
     // The Filter first: while its menu is open it takes every key, while
     // picking every key but those that type the space's name, and while
     // expanded every key but one that types.
+    // While picking, the search field has the focus, so ⏎ is also its
+    // submit: that handler hands it to the picker. Taking it here as well
+    // would apply two spaces for one press.
+    if (this.filter.mode === "picking" && k === "enter") return;
     if (this.filterKey(k, action, e.key_char ?? null)) return handled();
     if (this.filter.mode === "picking") return; // the input types it
     if (k === "escape") this.backOut();
