@@ -7,8 +7,12 @@
 import { index, tabName, tildify } from "./items.js";
 import * as mru from "./mru.js";
 import {
-  CLUE_ORDER, bufferKind, commandIsShell, contentExcerpt, paneForPid, parseFilter, rankClues, sshHost,
+  CLUE_ORDER, bufferKind, commandIsShell, contentExcerpt, paneForPid, parseFilter, rankClues, scoreClue, sshHost,
 } from "./clue-extract.js";
+
+// A command is listed and searched by its first 300 characters: an agent can carry a whole prompt in
+// its command, and matching that letter by letter runs past Herdr's render limit.
+const COMMAND_MAX = 300;
 
 function firstLine(text) {
   return (text ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
@@ -121,7 +125,7 @@ function stateRows(cs, data, home, only) {
     const o = data.paneState.get(c.pane.pane);
     if (!o) continue;
     if (o.ssh && (!only || only === "ssh")) rows.push(row(c, "ssh", o.ssh, sshHost(o.ssh), home));
-    if (o.command && !commandIsShell(o.command) && (!only || only === "cmd")) rows.push(row(c, "cmd", o.command, o.cwd || "-", home));
+    if (o.command && !commandIsShell(o.command) && (!only || only === "cmd")) rows.push(row(c, "cmd", o.command.slice(0, COMMAND_MAX), o.cwd || "-", home));
   }
   return rows;
 }
@@ -192,31 +196,56 @@ function portRows(cs, data, home, needle) {
   return [...byRecency(rows), ...hints];
 }
 
+// Each pane's matches for the last query, per data object, so a redraw searches only what changed.
+const SEARCHED = new WeakMap();
+
+function searchedFor(data, query) {
+  let last = SEARCHED.get(data);
+  if (last?.query !== query) SEARCHED.set(data, last = { query, panes: new Map() });
+  return last.panes;
+}
+
 /**
  * Clues' rows for a query, ranked: `{ rows: [{ item, hits }], filter,
- * label, needle }`. `label` is the prefix to show as a chip.
+ * label, needle, pending }`. `label` is the prefix to show as a chip.
+ * Herdr interrupts a render after about 50 ms, so with a `budget` (ms) the
+ * search stops once it is spent: `pending` is then true, the rows are those
+ * found so far, and the same call again carries on from there.
  */
-export function buildClues(snap, data, query) {
+export function buildClues(snap, data, query, budget = Infinity) {
   const { filter, label, needle } = parseFilter(query);
   const n = needle.trim();
   const cs = candidates(snap);
   const home = snap.home;
-  let rows;
-  let ranked;
   if (filter === "port") return { rows: portRows(cs, data, home, n).map((item) => ({ item, hits: {} })), filter, label, needle };
   if (filter === "pid") return { rows: pidRows(cs, data, home, n).map((item) => ({ item, hits: {} })), filter, label, needle };
-  if (filter === null) {
-    rows = [...stateRows(cs, data, home), ...(n ? contentRows(cs, data, home, n) : [])];
-    ranked = query;
-  } else if (filter === "content") {
-    rows = n ? contentRows(cs, data, home, n) : [];
-    ranked = n;
-  } else if (filter === "file" || filter === "term") {
-    rows = contentRows(cs, data, home, n, filter);
-    ranked = n;
-  } else {
-    rows = stateRows(cs, data, home, filter);
-    ranked = n;
+  const ranked = filter === null ? query : n;
+  const rowsOf = (c) => {
+    if (filter === null) return [...stateRows([c], data, home), ...(n ? contentRows([c], data, home, n) : [])];
+    if (filter === "content") return n ? contentRows([c], data, home, n) : [];
+    if (filter === "file" || filter === "term") return contentRows([c], data, home, n, filter);
+    return stateRows([c], data, home, filter);
+  };
+  const panes = searchedFor(data, query);
+  const started = Date.now();
+  const found = [];
+  let searched = 0;
+  let pending = false;
+  for (const c of byRecency(cs)) {
+    const id = c.pane.pane;
+    const state = data.paneState.get(id);
+    const text = data.content.get(id);
+    const sig = JSON.stringify([c, state?.command, state?.cwd]);
+    let last = panes.get(id);
+    if (!last || last.text !== text || last.sig !== sig) {
+      // At least one pane each time, so a search always moves on.
+      if (searched === 0 || Date.now() - started < budget) {
+        searched++;
+        last = { text, sig, found: byRecency(rowsOf(c)).map((item) => scoreClue(item, ranked)).filter(Boolean) };
+        panes.set(id, last);
+      } else pending = true; // until its turn, a pane keeps what it last matched
+    }
+    if (last) found.push(...last.found);
   }
-  return { rows: rankClues(byRecency(rows), ranked), filter, label, needle };
+  return { rows: rankClues(found), filter, label, needle, pending };
 }

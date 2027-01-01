@@ -41,6 +41,9 @@ const LAST = "recall.last";
 const KEPT = "recall.widths";
 const LOOK = "recall.look";
 const FILTER = "recall.filter";
+// Herdr interrupts a render after about 50 ms, drawing included: Clues searches this long per frame.
+const CLUE_BUDGET = 12;
+const CLUE_FRAME = 30;
 const BEAT = 1500;
 const FRESH = 4000;
 // The git probe that groups worktrees is given this long (Herdr's default is 30 s), a budget of its own.
@@ -249,6 +252,8 @@ export default class Recall extends View {
       cx.notify();
     });
     cx.timer.every(1000, (cx) => this.refreshClues(cx));
+    // A search that ran out of its time for a frame goes on in the next.
+    cx.timer.every(CLUE_FRAME, (cx) => { if (this.searching && !this.done) cx.notify(); });
     this.refreshClues(cx);
   }
 
@@ -663,9 +668,10 @@ export default class Recall extends View {
     const t = theme();
     const snap = this.snapshot();
     const view = listView(this.category, snap, this.query, {
-      agentSort: this.agentSort, clueData: this.data, cluesAvailable: this.categories.includes("clues"), conditions: this.filter.conditions,
+      agentSort: this.agentSort, clueData: this.data, clueBudget: CLUE_BUDGET, cluesAvailable: this.categories.includes("clues"), conditions: this.filter.conditions,
     });
     this.rows = view.rows;
+    this.searching = Boolean(view.pending);
 
     // Open on the row listView picks (the one before where you are, as
     // IntelliJ's Recent Files does). Until the person moves, keep
@@ -680,7 +686,7 @@ export default class Recall extends View {
       this.scroll.scroll_to_item(this.at, "center");
       this.follow = false;
     }
-    const loading = this.category === "clues" && this.clueTargets().length > 0 && !this.data.paneState.size;
+    const loading = this.searching || (this.category === "clues" && this.clueTargets().length > 0 && !this.data.paneState.size);
     // Herdr's interface text size, as settings() reports it (13 today; the
     // typings leave its shape open, so textScale takes a missing one as 13).
     // Read on every frame, not kept: a frame drawn after it changes follows it.

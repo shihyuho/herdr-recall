@@ -10,6 +10,17 @@ import { world, HOME } from "./fixtures.mjs";
 
 const clueData = (paneState = new Map(), content = new Map(), procs = null, listeners = null) => ({ paneState, content, procs, listeners });
 
+/** A search given no time beyond one pane per call, called until it is done: `{ view, calls }`. */
+function searchInSteps(snap, query, data) {
+  let view;
+  let calls = 0;
+  do {
+    view = listView("clues", snap, query, { clueData: data, clueBudget: 0 });
+    calls++;
+  } while (view.pending && calls < 100);
+  return { view, calls };
+}
+
 /** What Clues has read about each pane of world(). */
 const worldPaneState = () => new Map([
   ["p1", { cwd: `${HOME}/code/web`, command: "claude", ssh: null, shellPid: 10 }],
@@ -237,4 +248,31 @@ test("Clues has rows only from its search, so its columns fit the rows found", (
   const view = listView("clues", world(), "cmd nvim", { clueData: clueData(worldPaneState()) });
   assert.ok(view.rows.length > 0);
   assert.deepEqual(view.fitTo, view.rows.map((r) => r.item));
+});
+
+test("Clues, out of time: each call searches at least one pane, and the last has the rows of an uninterrupted search", () => {
+  const content = () => new Map([["p1", "one\n  error: cart\n"], ["p2", "error: tax\ndone\n"], ["p3", "all fine\n"]]);
+  for (const query of ["", "error", ".error", ".^error", ".done$", "claude | nvim", ".nowhere"]) {
+    const { view, calls } = searchInSteps(world(), query, clueData(worldPaneState(), content()));
+    const whole = listView("clues", world(), query, { clueData: clueData(worldPaneState(), content()) });
+    assert.equal(calls, 3, query);
+    assert.equal(whole.pending, false, query);
+    assert.deepEqual(view.rows, whole.rows, query);
+  }
+});
+
+test("Clues, redrawn with the same query: only a pane whose text changed is searched again, and the others keep their rows", () => {
+  const data = clueData(new Map(), new Map([["p1", "error one\n"], ["p2", "error two\n"], ["p3", "error three\n"]]));
+  searchInSteps(world(), ".error", data);
+  data.content.set("p2", "error again\n");
+  const view = listView("clues", world(), ".error", { clueData: data, clueBudget: 0 });
+  assert.equal(view.pending, false);
+  assert.deepEqual(view.rows.map((r) => r.item.title).sort(), ["error again", "error one", "error three"]);
+});
+
+test("Clues lists and searches a command by its first 300 characters", () => {
+  const command = `claude ${"x".repeat(400)} needle`;
+  const data = () => clueData(new Map([["p1", { cwd: null, command, ssh: null, shellPid: 10 }]]));
+  assert.equal(listView("clues", world(), "cmd claude", { clueData: data() }).rows[0].item.title.length, 300);
+  assert.equal(listView("clues", world(), "cmd 'needle", { clueData: data() }).count, 0);
 });

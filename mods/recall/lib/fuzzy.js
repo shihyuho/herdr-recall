@@ -376,18 +376,24 @@ function foldWhole(text) {
  * native substring search. Every positive literal kind (exact, boundary,
  * prefix, suffix, equal) holds only where its text appears unbroken, so a
  * false here never drops a match; a group with a negated term can hold
- * through an absence, so it is not checked. `text` may be one line or a
- * whole buffer.
+ * through an absence, so it is not checked. `text` may be one line (pass
+ * `line`, which checks anchored terms at its ends) or a whole buffer.
  *
  * A render must finish within Herdr's short time limit, and walking a
  * pane's buffer code point by code point exceeds it: this lets Clues skip a
  * buffer or a line natively.
  */
-export function literalMayHold(text, literal) {
+export function literalMayHold(text, literal, line = false) {
   let lowered = null;
+  // On one line an anchored term can only hold at its end of it, whitespace there aside.
+  const holds = (hay, needle, kind) => {
+    if (line && (kind === "prefix" || kind === "equal")) return hay.startsWith(needle) || hay.trimStart().startsWith(needle);
+    if (line && kind === "suffix") return hay.endsWith(needle) || hay.trimEnd().endsWith(needle);
+    return hay.includes(needle);
+  };
   for (const group of literal) {
     if (group.some((t) => t.inv)) continue;
-    const found = group.some((t) => (t.sensitive ? text.includes(t.text) : (lowered ??= foldWhole(text)).includes(t.folded)));
+    const found = group.some((t) => (t.sensitive ? holds(text, t.text, t.kind) : holds(lowered ??= foldWhole(text), t.folded, t.kind)));
     if (!found) return false;
   }
   return true;
@@ -399,7 +405,7 @@ export function literalMayHold(text, literal) {
  * negated terms held), or null.
  */
 export function matchLiteralGroups(text, literal) {
-  if (literal.length === 0 || !literalMayHold(text, literal)) return null;
+  if (literal.length === 0 || !literalMayHold(text, literal, true)) return null;
   const r = evaluate([{ key: "line", text }], literal, RANKED);
   return r && (r.first ?? []);
 }

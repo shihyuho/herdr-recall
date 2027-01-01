@@ -15,6 +15,8 @@
 //   (default true).
 // - options.clueData: the clues read so far for Clues
 //   ({ paneState, content, procs, listeners }, see clues.js).
+// - options.clueBudget: how long (ms) Clues may search in this call; when it
+//   runs out the view has `pending: true` and the next call carries on.
 // - options.conditions: All's Filter's conditions, as [{ dim, value }]
 //   (see filter.js). All lists only the rows it leaves, before the query;
 //   other categories ignore it. A "here" condition is the space you are in
@@ -80,8 +82,8 @@ const NO_CLUES = { paneState: new Map(), content: new Map(), procs: null, listen
 
 export function listView(category, snap, query, options = {}) {
   if (category === "clues") {
-    const { rows, label } = buildClues(snap, options.clueData ?? NO_CLUES, query);
-    return { rows, count: rows.length, total: null, selected: openingRow(rows), label, fitTo: rows.map((r) => r.item) };
+    const { rows, label, pending } = buildClues(snap, options.clueData ?? NO_CLUES, query, options.clueBudget);
+    return { rows, pending: Boolean(pending), count: rows.length, total: null, selected: openingRow(rows), label, fitTo: rows.map((r) => r.item) };
   }
   const items = buildItems(category, snap, { agentSort: options.agentSort });
   const conditions = category === "all" ? options.conditions ?? [] : [];

@@ -45,7 +45,8 @@ export function createCluesRefresh({ exec, hc, terminalPanes }) {
         if (r.code !== 0 || !live()) return;
         const j = JSON.parse(r.stdout);
         const fg = j.foreground;
-        const command = fg?.argv?.length ? fg.argv.join(" ") : fg?.name ?? null;
+        // One line: an agent started with a multi-line prompt would spill over the rows below it.
+        const command = (fg?.argv?.length ? fg.argv.join(" ") : fg?.name)?.replace(/\s+/gu, " ") ?? null;
         data.paneState.set(p.pane, {
           cwd: fg?.cwd ?? j.cwd ?? p.cwd ?? null,
           command: command && command.trim() ? command : null,
