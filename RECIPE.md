@@ -171,7 +171,8 @@ This file is the brief: enough to build Recall from an empty folder. The files n
   - `.` searches only printed text;
   - the text after a prefix uses the query syntax: on commands and ssh hosts as anywhere, and on printed text line by line, where a plain term must appear as typed (as if quoted), every term must hold in the same line, and `^` and `$` hold at the line's ends. The row shows the first such line, around the first term that matched; `port` and `pid` take a number;
   - `ws`, `tab` and `pane` are plain text, not list switches, and a pane's folder is no clue (All and Panes search it);
-  - with nothing typed it lists each pane's command and ssh clues.
+  - with nothing typed it lists each pane's command and ssh clues;
+  - a command shows on one line, its line breaks read as spaces (an agent can be started with a whole prompt).
 
   Clues re-reads what panes run every 10 s and the buffers of new panes every 30 s while it shows. A round still running is not started again, the two kept apart, but only until it has run 30 s: `hc` has no timeout, so a call that never settles must not freeze Clues, and the next due tick then starts a new round. What a round it replaced brings back late is dropped, never written over the newer round's data. A round that fails (a program hangs past its 5 s, can't start, or exits with an error) keeps what the last good round found. The process table and the listener list are kept apart: `ps` answering replaces the table and `lsof` answering replaces the listeners, and each keeps its last good value when its own program fails, or stays empty when there is none. A tick with no round due starts nothing.
 - **Jumping back without the dialog.** `recall.previous-tab`, `-pane`, `-agent` and `-space` go to the most recently focused one that still exists and isn't where you are, across spaces.

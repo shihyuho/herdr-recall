@@ -64,6 +64,12 @@ test("the clues worked out from the rounds: per-pane state, process table and li
   assert.deepEqual(refresh.data.listeners, [{ pid: 300, port: 3000, addr: "*:3000" }]);
 });
 
+test("a command with line breaks is kept on one line, so its row stays one row high", async () => {
+  const { refresh } = rig({ hcGet: { t1: getJson({ pid: 200, foreground: { argv: ["claude", "fix the cart\n\n- rounding\n\t- tax"] } }), t2: getJson({ pid: 20 }) } });
+  await refresh.run(1000);
+  assert.equal(refresh.data.paneState.get("p1").command, "claude fix the cart - rounding - tax");
+});
+
 test("a terminal hc cannot read leaves no state for its pane; the others still fill in", async () => {
   const { refresh } = rig({ hcGet: { t1: { code: 1, stdout: "" }, t2: getJson({ pid: 20 }) } });
   await refresh.run(1000);
