@@ -6,12 +6,15 @@
 // not started again, until it has run ROUND_LIMIT: `hc` has no timeout, so
 // a round whose call never settles must not block the next for good. The
 // results a superseded round brings back late are dropped.
-import { cleanBuffer, parseLsof, parsePs, parseSshTarget } from "./clue-extract.js";
+import { cleanBuffer, firstChars, parseLsof, parsePs, parseSshTarget } from "./clue-extract.js";
 
 export const PANE_STATE_EVERY = 10000;
 export const CONTENT_EVERY = 30000;
 // Each program Clues runs through `exec` gets this long (Herdr's default is 30 s).
 export const PROGRAM_TIMEOUT = 5000;
+// A command is listed and searched by its first characters: an agent can carry a whole prompt in
+// its command, and going through that on every frame runs past Herdr's render limit.
+export const COMMAND_MAX = 300;
 // A round running this long no longer blocks the next one.
 export const ROUND_LIMIT = 30000;
 
@@ -49,7 +52,7 @@ export function createCluesRefresh({ exec, hc, terminalPanes }) {
         const command = (fg?.argv?.length ? fg.argv.join(" ") : fg?.name)?.replace(/\s+/gu, " ") ?? null;
         data.paneState.set(p.pane, {
           cwd: fg?.cwd ?? j.cwd ?? p.cwd ?? null,
-          command: command && command.trim() ? command : null,
+          command: command && command.trim() ? firstChars(command, COMMAND_MAX) : null,
           ssh: command ? parseSshTarget(command) : null,
           shellPid: j.pid ?? null,
         });

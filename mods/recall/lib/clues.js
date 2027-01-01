@@ -7,15 +7,14 @@
 import { index, tabName, tildify } from "./items.js";
 import * as mru from "./mru.js";
 import {
-  CLUE_ORDER, bufferKind, commandIsShell, contentExcerpt, paneForPid, parseFilter, rankClues, scoreClue, sshHost,
+  CLUE_ORDER, bufferKind, commandIsShell, excerptSteps, firstChars, paneForPid, parseFilter, rankClues, scoreClue, sshHost,
 } from "./clue-extract.js";
 
-// A command is listed and searched by its first 300 characters: an agent can carry a whole prompt in
-// its command, and matching that letter by letter runs past Herdr's render limit.
-const COMMAND_MAX = 300;
+// How much of its first line stands for a pane listed without a search.
+const PREVIEW_MAX = 300;
 
 function firstLine(text) {
-  return (text ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  return firstChars((text ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "", PREVIEW_MAX);
 }
 
 /** The panes Clues can list, each with what a row needs to say where it is. */
@@ -51,7 +50,7 @@ function row(c, clue, detail, context, home, extra = {}) {
   return {
     kind: "clue",
     clue,
-    key: `clue:${clue}:${c.pane.pane}${extra.suffix ?? ""}`,
+    key: extra.key ?? `clue:${clue}:${c.pane.pane}${extra.suffix ?? ""}`,
     id: c.pane.pane,
     title: detail,
     detail: shown,
@@ -119,33 +118,25 @@ function byRecency(rows) {
   return [...rows].sort((a, b) => r(a) - r(b) || o(a) - o(b) || (CLUE_ORDER[a.clue] ?? 9) - (CLUE_ORDER[b.clue] ?? 9));
 }
 
-function stateRows(cs, data, home, only) {
+/** A pane's ssh and cmd rows, or only the kind asked for. */
+function stateRows(c, data, home, only) {
   const rows = [];
-  for (const c of cs) {
-    const o = data.paneState.get(c.pane.pane);
-    if (!o) continue;
-    if (o.ssh && (!only || only === "ssh")) rows.push(row(c, "ssh", o.ssh, sshHost(o.ssh), home));
-    if (o.command && !commandIsShell(o.command) && (!only || only === "cmd")) rows.push(row(c, "cmd", o.command.slice(0, COMMAND_MAX), o.cwd || "-", home));
-  }
+  const o = data.paneState.get(c.pane.pane);
+  if (!o) return rows;
+  if (o.ssh && (!only || only === "ssh")) rows.push(row(c, "ssh", o.ssh, sshHost(o.ssh), home));
+  if (o.command && !commandIsShell(o.command) && (!only || only === "cmd")) rows.push(row(c, "cmd", o.command, o.cwd || "-", home));
   return rows;
 }
 
-function contentRows(cs, data, home, needle, only) {
-  const rows = [];
-  for (const c of cs) {
-    const text = data.content.get(c.pane.pane);
-    if (!text) continue;
-    const kind = bufferKind(data.paneState.get(c.pane.pane) ?? { cwd: c.cwd, command: null }, c.title);
-    if (only && kind.kind !== only) continue;
-    if (!needle) {
-      rows.push(row(c, kind.kind, kind.file ? tildify(kind.file, home) : firstLine(text), kind.context, home, { suffix: ":buffer" }));
-      continue;
-    }
-    const ex = contentExcerpt(text, needle);
-    if (!ex) continue;
-    rows.push(row(c, kind.kind, ex.text, kind.context, home, { suffix: ":buffer", line: ex.line, item: { excerpt: ex.hit } }));
-  }
-  return rows;
+/**
+ * A pane's file or term row for what it printed: `ex` is the line that
+ * matched, or null to list the pane without one. Its key leaves the kind
+ * out: a pane can turn from term to file when its command becomes known.
+ */
+function printedRow(c, kind, text, ex, home) {
+  const key = `clue:printed:${c.pane.pane}`;
+  if (!ex) return row(c, kind.kind, kind.file ? tildify(kind.file, home) : firstLine(text), kind.context, home, { key });
+  return row(c, kind.kind, ex.text, kind.context, home, { key, line: ex.line, item: { excerpt: ex.hit } });
 }
 
 function shellMap(cs, data) {
@@ -196,13 +187,28 @@ function portRows(cs, data, home, needle) {
   return [...byRecency(rows), ...hints];
 }
 
-// Each pane's matches for the last query, per data object, so a redraw searches only what changed.
+// What was worked out of each pane for the last query, per data object, so a redraw searches only what changed.
 const SEARCHED = new WeakMap();
 
 function searchedFor(data, query) {
   let last = SEARCHED.get(data);
   if (last?.query !== query) SEARCHED.set(data, last = { query, panes: new Map() });
   return last.panes;
+}
+
+/**
+ * Takes the search of a pane's text on, one step at least, for as long as
+ * `more()` says. The steps are put back only when some are left: if Herdr
+ * interrupts the render in the middle of one, the pane counts as searched,
+ * and the next render goes on instead of failing on it again.
+ */
+function searchText(pane, more) {
+  const { steps } = pane;
+  pane.steps = null;
+  let step;
+  do step = steps.next(); while (!step.done && more());
+  if (step.done) pane.match = step.value;
+  else pane.steps = steps;
 }
 
 /**
@@ -217,35 +223,53 @@ export function buildClues(snap, data, query, budget = Infinity) {
   const n = needle.trim();
   const cs = candidates(snap);
   const home = snap.home;
-  if (filter === "port") return { rows: portRows(cs, data, home, n).map((item) => ({ item, hits: {} })), filter, label, needle };
-  if (filter === "pid") return { rows: pidRows(cs, data, home, n).map((item) => ({ item, hits: {} })), filter, label, needle };
-  const ranked = filter === null ? query : n;
-  const rowsOf = (c) => {
-    if (filter === null) return [...stateRows([c], data, home), ...(n ? contentRows([c], data, home, n) : [])];
-    if (filter === "content") return n ? contentRows([c], data, home, n) : [];
-    if (filter === "file" || filter === "term") return contentRows([c], data, home, n, filter);
-    return stateRows([c], data, home, filter);
-  };
+  const listed = (rows) => ({ rows: rows.map((item) => ({ item, hits: {} })), filter, label, needle, pending: false });
+  if (filter === "port") return listed(portRows(cs, data, home, n));
+  if (filter === "pid") return listed(pidRows(cs, data, home, n));
+
+  const byKind = filter === "file" || filter === "term";
+  const runs = filter === null || filter === "cmd" || filter === "ssh"; // what a pane runs
+  const prints = byKind || ((filter === null || filter === "content") && n !== ""); // what it printed
+
   const panes = searchedFor(data, query);
   const started = Date.now();
+  const inTime = () => Date.now() - started < budget;
+  let worked = false;
+  // One piece of work at least each time, so a search always moves on.
+  const mayWork = () => (!worked || inTime()) && (worked = true);
   const found = [];
-  let searched = 0;
   let pending = false;
+  /** Works a pane's rows out again when `sig`, what they are made of, changed; until its turn they stay as they were. */
+  const list = (part, sig, rowsOf) => {
+    if (part.sig === sig) return;
+    if (!mayWork()) { pending = true; return; }
+    // The signature first, so that it isn't tried again if Herdr interrupts the scoring.
+    part.sig = sig;
+    part.rows = [];
+    part.rows = rowsOf().map((item) => scoreClue(item, filter === null ? query : n)).filter(Boolean);
+  };
   for (const c of byRecency(cs)) {
     const id = c.pane.pane;
     const state = data.paneState.get(id);
-    const text = data.content.get(id);
-    const sig = JSON.stringify([c, state?.command, state?.cwd]);
-    let last = panes.get(id);
-    if (!last || last.text !== text || last.sig !== sig) {
-      // At least one pane each time, so a search always moves on.
-      if (searched === 0 || Date.now() - started < budget) {
-        searched++;
-        last = { text, sig, found: byRecency(rowsOf(c)).map((item) => scoreClue(item, ranked)).filter(Boolean) };
-        panes.set(id, last);
-      } else pending = true; // until its turn, a pane keeps what it last matched
+    const text = data.content.get(id) ?? null;
+    let pane = panes.get(id);
+    if (!pane) panes.set(id, pane = { text: null, steps: null, match: null, runs: { sig: null, rows: [] }, printed: { sig: null, rows: [] } });
+    // The search of its text goes by the text alone: a title that keeps changing must not start it over.
+    if (pane.text !== text) Object.assign(pane, { text, steps: n && text ? excerptSteps(text, n) : null, match: null, printed: { sig: null, rows: [] } });
+    const kind = bufferKind(state ?? { cwd: c.cwd, command: null }, c.title);
+    const reads = prints && text !== null && (!byKind || kind.kind === filter);
+    if (reads && pane.steps) {
+      if (mayWork()) searchText(pane, inTime);
+      if (pane.steps) pending = true;
     }
-    if (last) found.push(...last.found);
+    // What its rows are made of: not its title, which only says whether it is a file.
+    const { terminal, tab, branch } = c.pane;
+    const sig = JSON.stringify([{ ...c, title: null, pane: null }, terminal, tab, branch, kind, state?.command, state?.cwd, state?.ssh]);
+    // What it runs and what it printed are kept apart, so a search of its text never takes its other rows away.
+    if (runs) list(pane.runs, sig, () => stateRows(c, data, home, filter));
+    if (reads && (n === "" || pane.match !== null)) list(pane.printed, sig, () => [printedRow(c, kind, text, pane.match, home)]);
+    else pane.printed = { sig: null, rows: [] };
+    found.push(...pane.runs.rows, ...pane.printed.rows);
   }
   return { rows: rankClues(found), filter, label, needle, pending };
 }
