@@ -249,16 +249,18 @@ export function paneForPid(pid, shells, procs) {
   }
 }
 
-/** Orders Clues rows: a detail hit outranks hits elsewhere; ties keep recency. */
-export function rankClues(rows, query) {
-  if (!parseQuery(query).length) return rows.map((item) => ({ item, hits: {} }));
-  const out = [];
-  rows.forEach((item, order) => {
-    const full = matchFields(item.fields, query);
-    if (!full) return;
-    const detail = matchFields(item.fields.filter((f) => f.key === "title"), query);
-    out.push({ item, hits: full.hits, primary: detail?.score ?? 0, secondary: full.score, order });
-  });
-  out.sort((a, b) => b.primary - a.primary || b.secondary - a.secondary || a.order - b.order);
-  return out.map(({ item, hits }) => ({ item, hits }));
+/** One Clues row against a query: `{ item, hits, primary, secondary }`, or null when it doesn't match. */
+export function scoreClue(item, query) {
+  if (!parseQuery(query).length) return { item, hits: {}, primary: 0, secondary: 0 };
+  const full = matchFields(item.fields, query);
+  if (!full) return null;
+  const detail = matchFields(item.fields.filter((f) => f.key === "title"), query);
+  return { item, hits: full.hits, primary: detail?.score ?? 0, secondary: full.score };
+}
+
+/** Orders scored rows, given in recency order: a detail hit outranks hits elsewhere; ties keep recency. */
+export function rankClues(scored) {
+  return [...scored]
+    .sort((a, b) => b.primary - a.primary || b.secondary - a.secondary)
+    .map(({ item, hits }) => ({ item, hits }));
 }
