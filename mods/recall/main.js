@@ -21,7 +21,7 @@ import {
   openOverlay, closeOverlay, nextCommand, home, appHome, readTextFile, exec, hc,
 } from "herdr";
 import * as mru from "./lib/mru.js";
-import { listView } from "./lib/listview.js";
+import { keepSelected, listView } from "./lib/listview.js";
 import { actionFor, isPrintable, normalizeKey, normalizeLook, parseConfig, parseOpenCommand } from "./lib/config.js";
 import { createCluesRefresh } from "./lib/clues-refresh.js";
 import { parseRevParse, resolveWorktrees } from "./lib/worktrees.js";
@@ -252,8 +252,9 @@ export default class Recall extends View {
       cx.notify();
     });
     cx.timer.every(1000, (cx) => this.refreshClues(cx));
-    // A search that ran out of its time for a frame goes on in the next.
-    cx.timer.every(CLUE_FRAME, (cx) => { if (this.searching && !this.done) cx.notify(); });
+    // A search that ran out of its time for a frame goes on in the next. No test covers this
+    // timer: without it Clues stops at the first frame's rows until something else redraws.
+    cx.timer.every(CLUE_FRAME, (cx) => { if (this.cluesPending && !this.done) cx.notify(); });
     this.refreshClues(cx);
   }
 
@@ -522,6 +523,7 @@ export default class Recall extends View {
     if (!n) return;
     this.auto = false;
     this.at = ((this.at ?? 0) + step + n) % n;
+    this.chosen = this.rows[this.at].item.key;
     this.follow = true;
   }
 
@@ -667,11 +669,13 @@ export default class Recall extends View {
   renderNavigator() {
     const t = theme();
     const snap = this.snapshot();
+    // Until listView returns: if Herdr interrupts it, the timer still asks for the next frame.
+    this.cluesPending = this.category === "clues";
     const view = listView(this.category, snap, this.query, {
       agentSort: this.agentSort, clueData: this.data, clueBudget: CLUE_BUDGET, cluesAvailable: this.categories.includes("clues"), conditions: this.filter.conditions,
     });
     this.rows = view.rows;
-    this.searching = Boolean(view.pending);
+    this.cluesPending = view.pending;
 
     // Open on the row listView picks (the one before where you are, as
     // IntelliJ's Recent Files does). Until the person moves, keep
@@ -680,13 +684,18 @@ export default class Recall extends View {
       this.auto = true;
       this.at = view.selected;
       this.follow = true;
+    } else {
+      const at = keepSelected(this.rows, this.at, this.chosen);
+      if (at !== this.at) this.follow = true;
+      this.at = at;
     }
     this.at = Math.max(0, Math.min(this.at, this.rows.length - 1));
+    this.chosen = this.rows[this.at]?.item.key;
     if (this.follow && this.rows.length) {
       this.scroll.scroll_to_item(this.at, "center");
       this.follow = false;
     }
-    const loading = this.searching || (this.category === "clues" && this.clueTargets().length > 0 && !this.data.paneState.size);
+    const loading = this.cluesPending || (this.category === "clues" && this.clueTargets().length > 0 && !this.data.paneState.size);
     // Herdr's interface text size, as settings() reports it (13 today; the
     // typings leave its shape open, so textScale takes a missing one as 13).
     // Read on every frame, not kept: a frame drawn after it changes follows it.

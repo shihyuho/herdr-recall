@@ -22,6 +22,28 @@ const SHELL_RESIDUE = /['"`();|&$]/;
 export const EXCERPT_PRE = 14;
 export const EXCERPT_POST = 80;
 export const CONTENT_CAP = 256 * 1024;
+// How many characters of a buffer are walked between two places a search can stop.
+const STEP_CHARS = 2000;
+// A longer line is searched in pieces of this length, so that no single line takes a whole render.
+export const LINE_MAX = 1000;
+
+/** The first `max` characters of a text, by code point, so an emoji at the end stays whole. */
+export function firstChars(text, max) {
+  return text.length <= max ? text : Array.from(text.slice(0, 2 * max)).slice(0, max).join("");
+}
+
+function pieces(line) {
+  if (line.length <= LINE_MAX) return [line];
+  const out = [];
+  for (let i = 0; i < line.length;) {
+    let end = i + LINE_MAX;
+    // Not inside a character of two code units. Native slices: by code point this takes too long.
+    if (/[\uD800-\uDBFF]/.test(line[end - 1]) && end < line.length) end++;
+    out.push(line.slice(i, end));
+    i = end;
+  }
+  return out;
+}
 
 function tokens(cmd) {
   return (cmd ?? "").trim().split(/\s+/u).filter(Boolean);
@@ -157,19 +179,35 @@ export function cleanBuffer(text) {
  * the first matched term and 80 after its end, with `…` where the line was
  * cut. Returns `{ text, hit: [start, end), line }` with `hit` in code points
  * of `text` and `line` the whole line, or null.
+ *
+ * A generator: a long buffer takes longer than one render may, so it yields
+ * before each pass and every STEP_CHARS characters, and the caller goes on
+ * when it has time.
  */
-export function contentExcerpt(content, needle) {
+export function* excerptSteps(content, needle) {
   if (!content || parseQuery(needle).length === 0) return null;
-  const lines = content.split("\n").filter((l) => l.trim());
+  const lines = content.split("\n").filter((l) => l.trim()).flatMap(pieces);
+  let walked = 0;
   for (const exactCase of [true, false]) {
+    yield;
     const groups = literalGroups(needle, exactCase);
     if (!literalMayHold(content, groups)) continue; // no line can hold it
     for (const line of lines) {
       const hit = matchLiteralGroups(line, groups);
       if (hit) return excerpt(line, hit[0] ?? 0, hit.length);
+      walked += line.length;
+      if (walked >= STEP_CHARS) { walked = 0; yield; }
     }
   }
   return null;
+}
+
+/** excerptSteps in one go. */
+export function contentExcerpt(content, needle) {
+  const steps = excerptSteps(content, needle);
+  let step;
+  do step = steps.next(); while (!step.done);
+  return step.value;
 }
 
 function excerpt(line, at, length) {

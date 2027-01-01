@@ -4,20 +4,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { location } from "../mods/recall/lib/columns.js";
-import { listView } from "../mods/recall/lib/listview.js";
+import { keepSelected, listView } from "../mods/recall/lib/listview.js";
 import * as mru from "../mods/recall/lib/mru.js";
 import { world, HOME } from "./fixtures.mjs";
 
 const clueData = (paneState = new Map(), content = new Map(), procs = null, listeners = null) => ({ paneState, content, procs, listeners });
 
-/** A search given no time beyond one pane per call, called until it is done: `{ view, calls }`. */
+/** A search given no time beyond one step per call, called until it is done: `{ view, calls }`. */
 function searchInSteps(snap, query, data) {
   let view;
   let calls = 0;
   do {
     view = listView("clues", snap, query, { clueData: data, clueBudget: 0 });
     calls++;
-  } while (view.pending && calls < 100);
+  } while (view.pending && calls < 1000);
+  assert.equal(view.pending, false, `${query}: still pending after ${calls} calls`);
   return { view, calls };
 }
 
@@ -250,12 +251,12 @@ test("Clues has rows only from its search, so its columns fit the rows found", (
   assert.deepEqual(view.fitTo, view.rows.map((r) => r.item));
 });
 
-test("Clues, out of time: each call searches at least one pane, and the last has the rows of an uninterrupted search", () => {
+test("Clues, out of time: each call takes the search on, and the last has the rows of an uninterrupted search", () => {
   const content = () => new Map([["p1", "one\n  error: cart\n"], ["p2", "error: tax\ndone\n"], ["p3", "all fine\n"]]);
   for (const query of ["", "error", ".error", ".^error", ".done$", "claude | nvim", ".nowhere"]) {
     const { view, calls } = searchInSteps(world(), query, clueData(worldPaneState(), content()));
     const whole = listView("clues", world(), query, { clueData: clueData(worldPaneState(), content()) });
-    assert.equal(calls, 3, query);
+    assert.ok(calls >= 3 && calls < 20, `${query}: ${calls} calls`);
     assert.equal(whole.pending, false, query);
     assert.deepEqual(view.rows, whole.rows, query);
   }
@@ -263,16 +264,116 @@ test("Clues, out of time: each call searches at least one pane, and the last has
 
 test("Clues, redrawn with the same query: only a pane whose text changed is searched again, and the others keep their rows", () => {
   const data = clueData(new Map(), new Map([["p1", "error one\n"], ["p2", "error two\n"], ["p3", "error three\n"]]));
-  searchInSteps(world(), ".error", data);
+  const { calls: all } = searchInSteps(world(), ".error", data);
   data.content.set("p2", "error again\n");
-  const view = listView("clues", world(), ".error", { clueData: data, clueBudget: 0 });
-  assert.equal(view.pending, false);
+  const { view, calls } = searchInSteps(world(), ".error", data);
+  assert.ok(calls < all / 2, `${calls} calls after ${all}`);
   assert.deepEqual(view.rows.map((r) => r.item.title).sort(), ["error again", "error one", "error three"]);
 });
 
-test("Clues lists and searches a command by its first 300 characters", () => {
-  const command = `claude ${"x".repeat(400)} needle`;
-  const data = () => clueData(new Map([["p1", { cwd: null, command, ssh: null, shellPid: 10 }]]));
-  assert.equal(listView("clues", world(), "cmd claude", { clueData: data() }).rows[0].item.title.length, 300);
-  assert.equal(listView("clues", world(), "cmd 'needle", { clueData: data() }).count, 0);
+test("Clues searches one long buffer over several calls, and finds a line at its end", () => {
+  const long = `${"error without the other word\n".repeat(3000)}error and refund\n`;
+  const { view, calls } = searchInSteps(world(), ".refund error", clueData(new Map(), new Map([["p1", long]])));
+  assert.ok(calls > 10, `${calls} calls`);
+  assert.deepEqual(view.rows.map((r) => r.item.title), ["error and refund"]);
+});
+
+test("Clues, interrupted inside one pane: the next call goes on to the others, and that pane keeps what it runs", () => {
+  // Herdr stops a render that takes too long wherever it is; a buffer that throws stands in for that.
+  const stuck = Object.assign(new String("error\n"), { split() { throw new Error("interrupted"); } });
+  const data = clueData(new Map([["p1", { cwd: null, command: "run error", ssh: null, shellPid: 10 }]]), new Map([["p1", stuck], ["p2", "error two\n"], ["p3", "error three\n"]]));
+  assert.throws(() => listView("clues", world(), "error", { clueData: data }), /interrupted/);
+  const view = listView("clues", world(), "error", { clueData: data });
+  assert.equal(view.pending, false);
+  assert.deepEqual(view.rows.map((r) => r.item.title).sort(), ["error three", "error two", "run error"]);
+});
+
+test("the chosen row stays chosen when rows come in above it; when it is gone, its place or the last row is", () => {
+  const rows = (...keys) => keys.map((key) => ({ item: { key } }));
+  assert.equal(keepSelected(rows("new", "a", "b"), 1, "b"), 2);
+  assert.equal(keepSelected(rows("a", "c"), 1, "b"), 1);
+  assert.equal(keepSelected(rows("a"), 2, "b"), 0);
+  assert.equal(keepSelected([], 2, "b"), 0);
+});
+
+test("Clues: ^ and $ look past the spaces around a line", () => {
+  const content = new Map([["p1", "ok\n   error: cart   \n"], ["p2", "an error: tax\n"]]);
+  const ids = (query) => listView("clues", world(), query, { clueData: clueData(new Map(), content) }).rows.map((r) => r.item.id);
+  assert.deepEqual(ids(".^error"), ["p1"]);
+  assert.deepEqual(ids(".cart$"), ["p1"]);
+  assert.deepEqual(ids(".tax$"), ["p2"]);
+  assert.deepEqual(ids(".^ok$"), ["p1"]);
+});
+
+test("Clues: a title that keeps changing doesn't start the search of its pane's text over", () => {
+  const long = `${"error without the other word\n".repeat(3000)}error and refund\n`;
+  const data = clueData(new Map(), new Map([["p1", long], ["p2", "refund error\n"]]));
+  const snap = world();
+  let view;
+  let calls = 0;
+  do {
+    snap.agents[0].title = `${"⠋⠙⠹⠸"[calls % 4]} Fix cart`;
+    view = listView("clues", snap, ".refund error", { clueData: data, clueBudget: 0 });
+  } while (view.pending && ++calls < 300);
+  assert.equal(view.pending, false);
+  assert.deepEqual(view.rows.map((r) => r.item.title).sort(), ["error and refund", "refund error"]);
+});
+
+test("Clues, interrupted after a pane's command and text changed: none of its old rows stay", () => {
+  const data = clueData(new Map([["p1", { cwd: null, command: "run error", ssh: null, shellPid: 10 }]]), new Map([["p1", "old error\n"]]));
+  assert.equal(listView("clues", world(), "error", { clueData: data }).count, 2);
+  data.paneState.set("p1", { cwd: null, command: "watch error", ssh: null, shellPid: 10 });
+  data.content.set("p1", Object.assign(new String("error\n"), { split() { throw new Error("interrupted"); } }));
+  assert.throws(() => listView("clues", world(), "error", { clueData: data }), /interrupted/);
+  const view = listView("clues", world(), "error", { clueData: data });
+  assert.deepEqual(view.rows.map((r) => r.item.title), ["watch error"]);
+});
+
+test("Clues searches one very long line in pieces", () => {
+  const line = `${"filler ".repeat(36000)}database connection timeout`;
+  const { view, calls } = searchInSteps(world(), ".connection timeout", clueData(new Map(), new Map([["p1", line]])));
+  assert.ok(calls > 10, `${calls} calls`);
+  assert.equal(view.count, 1);
+  assert.ok(view.rows[0].item.title.includes("connection timeout"));
+});
+
+test("Clues: a pane's printed row keeps its key when its command makes it a file", () => {
+  const content = new Map([["p1", "refund\n"]]);
+  const keys = (paneState) => listView("clues", world(), ".refund", { clueData: clueData(paneState, content) }).rows.map((r) => [r.item.clue, r.item.key]);
+  const [[before, key]] = keys(new Map());
+  const [[after, sameKey]] = keys(new Map([["p1", { cwd: "/w", command: "nvim main.go", ssh: null, shellPid: 10 }]]));
+  assert.deepEqual([before, after], ["term", "file"]);
+  assert.equal(key, sameKey);
+});
+
+test("Clues: a pane's command stays listed while its text, just read, is searched", () => {
+  const data = clueData(worldPaneState());
+  searchInSteps(world(), "main", data);
+  data.content.set("p3", "nothing here\n".repeat(2000));
+  const first = listView("clues", world(), "main", { clueData: data, clueBudget: 0 });
+  assert.equal(first.pending, true);
+  assert.deepEqual(first.rows.map((r) => r.item.key), ["clue:cmd:p3"]);
+});
+
+test("Clues, `term` alone: a pane whose first line is very long is listed by its start", () => {
+  const view = listView("clues", world(), "term ", { clueData: clueData(new Map(), new Map([["p1", "字".repeat(200000)]])) });
+  assert.equal(view.rows[0].item.title, "字".repeat(300));
+});
+
+test("Clues: a line over 1,000 characters is searched as lines of that length", () => {
+  const count = (line, query) => listView("clues", world(), query, { clueData: clueData(new Map(), new Map([["p1", line]])) }).count;
+  assert.equal(count(`${"x".repeat(1000)}refund`, ".refund"), 1);
+  assert.equal(count(`${"x".repeat(1000)}refund`, ".^refund"), 1);
+  assert.equal(count(`${"x".repeat(997)}refund`, ".refund"), 0);
+  assert.equal(count(`refund${" ".repeat(1000)}error`, ".refund error"), 0);
+  assert.equal(count(`refund${" ".repeat(900)}error`, ".refund error"), 1);
+});
+
+test("Clues: an ssh row follows its host, also when the command's first characters stay the same", () => {
+  const ssh = (host) => ({ cwd: null, command: "ssh -o same-first-characters", ssh: host, shellPid: 10 });
+  const data = clueData(new Map([["p1", ssh("dev")], ["p2", ssh("prod")]]));
+  const panes = () => listView("clues", world(), "ssh dev", { clueData: data }).rows.map((r) => r.item.id);
+  assert.deepEqual(panes(), ["p1"]);
+  data.paneState = new Map([["p1", ssh("prod")], ["p2", ssh("dev")]]);
+  assert.deepEqual(panes(), ["p2"]);
 });

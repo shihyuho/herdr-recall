@@ -1,8 +1,10 @@
 // What the navigator shows for one category: the seam every list rule is
-// tested through. Pure: no gpui, no Herdr runtime, so `node --test` drives
-// it with fixture snapshots.
+// tested through. No gpui, no Herdr runtime, so `node --test` drives it
+// with fixture snapshots. Pure but for options.clueBudget: a call with one
+// depends on the time it takes, and carries on from the call before.
 //
-//   listView(category, snap, query, options) → { rows, count, total, selected, label, fitTo }
+//   listView(category, snap, query, options) → { rows, pending, count, total, selected, label, fitTo }
+//   keepSelected(rows, at, key) → the index of the row the person chose
 //
 // - category: a category id: "all" (every space, tab, pane and agent),
 //   "spaces", "tabs", "panes", "agents" or "clues" (the clue search).
@@ -42,6 +44,8 @@
 //   path drawn before the name (`space › tab › `, `space › `, or "" for a
 //   space); it begins with the `where` field, so `hits.where` lights up
 //   inside it.
+// - pending: true when Clues ran out of its clueBudget with panes left to
+//   search; the rows are those found so far. Never in another category.
 // - count: how many rows match (the header's n in n/total); the Clues offer
 //   row and the pinned row are not matches, so it is 0 when that is all
 //   there is.
@@ -78,12 +82,22 @@ function openingRow(rows) {
   return first < 0 ? 0 : first;
 }
 
+/**
+ * Where the row the person moved to is now: rows can come in above it while
+ * Clues is still searching, and it goes by its item's `key`, not by its
+ * place. When it is gone, the row now at its place, or the last one.
+ */
+export function keepSelected(rows, at, key) {
+  const now = rows.findIndex((r) => r.item.key === key);
+  return now >= 0 ? now : Math.max(0, Math.min(at, rows.length - 1));
+}
+
 const NO_CLUES = { paneState: new Map(), content: new Map(), procs: null, listeners: null };
 
 export function listView(category, snap, query, options = {}) {
   if (category === "clues") {
     const { rows, label, pending } = buildClues(snap, options.clueData ?? NO_CLUES, query, options.clueBudget);
-    return { rows, pending: Boolean(pending), count: rows.length, total: null, selected: openingRow(rows), label, fitTo: rows.map((r) => r.item) };
+    return { rows, pending, count: rows.length, total: null, selected: openingRow(rows), label, fitTo: rows.map((r) => r.item) };
   }
   const items = buildItems(category, snap, { agentSort: options.agentSort });
   const conditions = category === "all" ? options.conditions ?? [] : [];
@@ -107,5 +121,5 @@ export function listView(category, snap, query, options = {}) {
   // Nothing typed, the row opened on is where Enter goes back to: say so,
   // unless it is only the first row because every row is where you are.
   if (!query.trim() && rows.length && !rows[selected].item.current) rows[selected].previous = true;
-  return { rows, count: matched, total: kept.length, selected, label: null, fitTo: items };
+  return { rows, pending: false, count: matched, total: kept.length, selected, label: null, fitTo: items };
 }

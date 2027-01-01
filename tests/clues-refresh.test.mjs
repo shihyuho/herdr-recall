@@ -70,6 +70,14 @@ test("a command with line breaks is kept on one line, so its row stays one row h
   assert.equal(refresh.data.paneState.get("p1").command, "claude fix the cart - rounding - tax");
 });
 
+test("a command is kept by its first 300 characters, cut between characters and never inside an emoji", async () => {
+  const argv = [`${"x".repeat(299)}\u{1F680}tail`];
+  const { refresh } = rig({ hcGet: { t1: getJson({ pid: 200, foreground: { argv } }), t2: getJson({ pid: 20, foreground: { argv: ["ssh", "-o", "x".repeat(400), "db1"] } }) } });
+  await refresh.run(1000);
+  assert.equal(refresh.data.paneState.get("p1").command, `${"x".repeat(299)}\u{1F680}`);
+  assert.equal(refresh.data.paneState.get("p2").ssh, "db1", "the host is read from the whole command");
+});
+
 test("a terminal hc cannot read leaves no state for its pane; the others still fill in", async () => {
   const { refresh } = rig({ hcGet: { t1: { code: 1, stdout: "" }, t2: getJson({ pid: 20 }) } });
   await refresh.run(1000);

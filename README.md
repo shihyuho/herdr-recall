@@ -193,7 +193,7 @@ Exact and anchored terms count as unbroken, so they put their rows in the upper 
 <details>
 <summary><strong>Searching Clues</strong></summary>
 
-A plain query matches anything a pane runs and what it printed. With nothing typed, Clues lists each pane's command and ssh clues. A pane's folder is not a clue; search it in All or Panes. A prefix followed by one space narrows it:
+A plain query matches anything a pane runs and what it printed. With nothing typed, Clues lists each pane's command and ssh clues. A pane's folder is not a clue; search it in All or Panes. Only the first 300 characters of a command are listed and searched. A prefix followed by one space narrows it:
 
 | Prefix | Finds panes by |
 | --- | --- |
@@ -205,7 +205,7 @@ A plain query matches anything a pane runs and what it printed. With nothing typ
 | `pid ` | The process ID of something their shell started |
 | `.` | Only the text they printed |
 
-The text after a prefix uses the search syntax above: `cmd !nvim` lists the commands that aren't nvim, `cmd ^npm` the ones that start with npm. In printed text, each term must appear as typed (never by scattered letters), all in one line: `.FAIL !flaky` finds a line with FAIL and without flaky, and `^` and `$` hold at the line's start and end. `port ` and `pid ` take a number.
+The text after a prefix uses the search syntax above: `cmd !nvim` lists the commands that aren't nvim, `cmd ^npm` the ones that start with npm. In printed text, each term must appear as typed (never by scattered letters), all in one line (a line over 1,000 characters counts as several of that length): `.FAIL !flaky` finds a line with FAIL and without flaky, and `^` and `$` hold at the line's start and end. `port ` and `pid ` take a number.
 
 To switch lists, use the categories (`⇥` / `⇧⇥`); `ws `, `tab ` and `pane ` are searched as plain text.
 
